@@ -59,6 +59,10 @@ APPS = {
     'figcraft': dict(name='FigCraft RT', data='FigCraft RT', exe='figcraft.exe',
                      programs=['figcraft.exe', 'figcraft-cli.exe'], repo=os.path.join(ROOT, 'src', 'figcraft'),
                      docs=['LICENSE-APACHE', 'LICENSE-MIT', 'NOTICE', 'ATTRIBUTION.md', 'assets/app-icon/LICENSE.txt']),
+    # FilmCraft: no portable file in its packaging: settings, autosave and logs in %APPDATA%\FilmCraft RT
+    'filmcraft': dict(name='FilmCraft RT', data='FilmCraft RT', exe='filmcraft.exe',
+                      programs=['filmcraft.exe', 'filmcraft-cli.exe'], repo=os.path.join(ROOT, 'src', 'filmcraft'),
+                      docs=['LICENSE-APACHE', 'LICENSE-MIT', 'NOTICE', 'ATTRIBUTION.md', 'assets/app-icon/LICENSE.txt']),
 }
 ANGLE = ['libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll']
 

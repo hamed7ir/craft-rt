@@ -24,8 +24,8 @@ code, and keep their settings in their own folders, so they never mix with an of
 | [figcraft rt](apps/figcraft) | [figcraft](https://github.com/storytold/figcraft) 0.19.0 | testing |
 
 downloads are on the [releases](../../releases) page: one release per app version, named like `pdfcraft-rt-0.22.0`.
-each has a setup (per user, no admin needed), a portable zip and SHA256SUMS. the apps look here for their own new
-versions.
+each has a setup (per user, no admin needed) and SHA256SUMS. the apps look here for their own new versions. the pgo
+profiles the releases are built with are in one zip on the `pgo-profiles` release.
 
 ## what's here
 

@@ -17,6 +17,6 @@ the build kit of every craft rt app: it turns an app's upstream release into its
   setup-test, each app's x86 test run, pgo-merge, the sample files.
 - `repo/`: this repository's readme and licences, and the script that puts it together.
 
-the pgo profiles (counted on a surface 2) are attached to their app's release, not kept here.
+the pgo profiles (counted on a surface 2) are one zip on the `pgo-profiles` release, not kept here: `pgo/README.md`.
 
 everything here is mit or apache 2.0, like the apps. the patches keep the licences of the crates they change.

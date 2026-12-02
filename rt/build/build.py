@@ -91,6 +91,11 @@ APPS = {
     'figcraft': dict(repo=os.path.join(ROOT, 'src', 'figcraft'),
                      packages={'app': ('figcraft', 'figcraft'), 'cli': ('figcraft-cli', 'figcraft-cli')},
                      egui='6121fec', i18n='', features=[], env={'FIGCRAFT_REQUIRE_WINRES': '1'}),
+    # FilmCraft v0.21.0: no craft-i18n; egui f502528 (both egui patches apply); craft-libs a4db799 (craft-window git
+    # patch); keeps wgpu built (no backend on ARM32) and draws with glow: the CPU compositor; whisper / neural-voices off
+    'filmcraft': dict(repo=os.path.join(ROOT, 'src', 'filmcraft'),
+                      packages={'app': ('filmcraft', 'filmcraft'), 'cli': ('filmcraft-cli', 'filmcraft-cli')},
+                      egui='f502528', i18n='', features=[], env={'FILMCRAFT_REQUIRE_WINRES': '1'}),
     # the NEON self-test (rt\neon-check): the ported crates' NEON paths against scalar ones, run on the tablets
     'neoncheck': dict(repo=os.path.join(PROJECT, 'neon-check'), packages={'app': ('neon-check', 'neon-check')},
                       egui=None, i18n='', features=[], env={}),
