@@ -1,7 +1,7 @@
 # deckcraft rt
 
 deckcraft rt 0.20.0 is an unofficial arm32 build of [DeckCraft](https://github.com/storytold/deckcraft) 0.20.0 by the artcraft team, for windows rt 8.1 and windows 10
-arm32. state: testing.
+arm32. state: released.
 
 ## what changes
 
@@ -29,7 +29,7 @@ from upstream's release tag `v0.20.0`:
 
 ```
 python -I rt/edits/deckcraft-rt.py <the app's source>
-python -I rt/build/build.py deckcraft arm32
+python -I rt/build/build.py deckcraft arm32 --variant thin
 ```
 
 the setup and the kits: `rt/RECIPE.md`.

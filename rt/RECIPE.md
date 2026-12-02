@@ -3,7 +3,11 @@
 Every Craft app is storytold's own Rust workspace, built with cargo. An app's source is its upstream release tag
 (`git clone --depth 1 --branch v<version> https://github.com/storytold/<app>`) with its edit script from `edits/`
 run on it (`python -I edits/<app>-rt.py src\<app>`, then `cargo update --workspace --offline`, which adds only the
-edges the script asks for). `build/build.py <app> arm32|x86` sets the compiler, the cross-compiling configuration
+edges the script asks for). PdfCraft and PhotoCraft have several scripts, run in this order: `pdfcraft-arm32.py`,
+`pdfcraft-single-instance.py`, `pdfcraft-identity.py`, `pdfcraft-debrand.py`; `photocraft-arm32.py`,
+`photocraft-identity.py`, `photocraft-tablets.py` (the two that apply `patches/apps/` carry the first releases'
+hand-made changes; their lock lines are in the patches, so no `cargo update` after them). Each app's `apps/<app>`
+page lists its scripts. `build/build.py <app> arm32|x86` sets the compiler, the cross-compiling configuration
 and the patched dependencies; the Setup and the kits are made from its output. Releases go to hamed7ir/craft-rt
 tagged `<app>-rt-<version>`; build.py sets CRAFT_RT_TAG_PREFIX so each app's update check takes only its own
 (`build/make-update-patches.py` makes the craft-update patch for a new craft-libs revision). Nothing is written into the source tree except Cargo.lock for the length of a build (its `[patch]` entries),
@@ -73,18 +77,20 @@ as patched copies by build.py (the registry's crates untouched):
   Cortex-A9 (Surface RT) can't run (SIGILL). It needs the nightly features `stdarch_arm_neon_intrinsics` and
   `arm_target_feature`; every NEON function gets `target_feature(enable = "neon,v7")`.
 
-The app changes (single instance on a loopback port, the glow renderer, the OpenGL ES 2.0 canvas, names and folders,
-no ArtCraft marks) are the fork's commits; `edits/` has the scripts that made the first ones.
+Every app change (the glow renderer, the OpenGL ES 2.0 canvases, what Windows RT lacks, names and folders, the update
+source, no ArtCraft marks) is made by the scripts in `edits/`; nothing else is changed by hand.
 
 ## Build
 
 ```
+python -I rt\build\build.py <app> arm32 --variant thin
 python -I rt\build\build.py pdfcraft arm32 --variant thin --pgo use=<profile>
 python -I rt\build\build.py photocraft arm32 --variant thin --pgo use=<profile>
 ```
 
-`thin` = upstream's release profile (ThinLTO, opt-level 3) with 16 codegen units. The profile is in `pgo/` (unzip
-it). PGO builds run one cargo per package, CARGO_INCREMENTAL=0. Output: `out\<app>\arm32-thin\` (`<app>.exe`, the
+`thin` = upstream's release profile (ThinLTO, opt-level 3) with 16 codegen units. Only PdfCraft and PhotoCraft have a
+PGO profile (`pgo/README.md`: the zip on the `pgo-profiles` release); the other apps are released with ThinLTO only.
+PGO builds run one cargo per package, CARGO_INCREMENTAL=0. Output: `out\<app>\arm32-thin\` (`<app>.exe`, the
 GUI; `<app>-cli.exe`). After linking, build.py runs `tools/check-pe.py`: ARMNT, subsystem 6.02, static CRT, every
 import exported by RT 8.1's DLLs (printing's `prntvpt.dll` and `windows.data.pdf.dll` are delay-loaded). Then:
 
@@ -97,7 +103,7 @@ fails on any ARMv8, VFPv4 or half-precision instruction (data in `.text` is list
 `--variant dev` (no LTO) is for compile checks, `x86` for the test build that draws like ARM32 (glow on ANGLE, no
 wgpu; `tools/run-x86.py` runs it portable with Venetium x86's ANGLE).
 
-## Setup and portable zip
+## Setup
 
 ```
 python -I rt\kit\make-package.py <app> out\<app>\arm32-thin <angle folder> <package folder>
@@ -108,8 +114,8 @@ python -X utf8 -I rt\tools\setup-test.py <app> <Setup.exe>
 The package is the programs, ANGLE and `licenses\`. The Setup (AnyCPU .NET 4.0 WinForms, per user, no admin)
 carries it as gzip resources with SHA-256: Start menu, "Open with" for the app's file types, uninstall entry,
 updates in place. setup-test installs, updates and uninstalls it for this user and checks that HKCU\Software is the
-same as before. The portable zip is the package plus `packaging\windows\portable.txt` (settings and logs then stay
-beside the exe).
+same as before. A release is the Setup and SHA256SUMS.txt (no portable zip); the device kits carry the package
+folder itself.
 
 ## PGO
 
@@ -120,9 +126,3 @@ beside the exe).
 2. Kit: `kit/make-kit.py <app> out\<app>\arm32-thin-pgogen <angle folder> <name> --mode pgo`, run on a tablet
    (run-pgo.cmd, collect-pgo.cmd), profiles back.
 3. `tools/pgo-merge.py <app> <profiles folder>` (llvm-profdata of llvm-rt 2.4), then the build above with `--pgo use=`.
-
-## The fork branch
-
-`fork/split-series.py <app> <out>` makes the series from the dev tree: one patch per change with its commit message
-(`series.txt`) and upstream's commit (`base.txt`). `fork/make-fork.sh <app> <series> <this folder>` builds the
-branch in a clone of upstream: the series, a commit without the ArtCraft logo files, then this folder and the README.

@@ -24,6 +24,19 @@ a distributed modified version must remove the ArtCraft marks; plain "based on P
 Run once in the PhotoCraft tree: python -I photocraft-identity.py <tree>
 ```
 
+`rt/edits/photocraft-tablets.py`:
+
+```text
+PhotoCraft RT for the tablets, on upstream's PhotoCraft v0.23.1 after photocraft-arm32.py and photocraft-identity.py
+(run third): the canvas on OpenGL ES 2.0 through ANGLE (crates/rt-gles2, a small GL ES 2.0 renderer for the image
+tiles, and crates/ui-egui/src/canvas/gles_canvas.rs; set PHOTOCRAFT_CPU_CANVAS or the CPU rendering mode for the
+CPU canvas instead), on_exit with eframe's GL context, prntvpt.dll delay-loaded in the app and the cli (trimmed
+Windows may lack the print-capabilities DLL), and when ANGLE's Direct3D 9 renderer doesn't start before the app
+exists, once more in a fresh process with its Direct3D 11 renderer. The change is the diff
+rt\patches\apps\photocraft-tablets-0.23.1.patch (made by hand for the 11-27 release; this script applies it).
+  python -I photocraft-tablets.py <tree>
+```
+
 ## build
 
 from upstream's release tag `v0.23.1`:
@@ -31,7 +44,8 @@ from upstream's release tag `v0.23.1`:
 ```
 python -I rt/edits/photocraft-arm32.py <the app's source>
 python -I rt/edits/photocraft-identity.py <the app's source>
-python -I rt/build/build.py photocraft arm32
+python -I rt/edits/photocraft-tablets.py <the app's source>
+python -I rt/build/build.py photocraft arm32 --variant thin --pgo use=<photocraft-arm32.profdata from the pgo-profiles release>
 ```
 
 the setup and the kits: `rt/RECIPE.md`.

@@ -1,7 +1,7 @@
 # lightcraft rt
 
 lightcraft rt 0.22.0 is an unofficial arm32 build of [LightCraft](https://github.com/storytold/lightcraft) 0.22.0 by the artcraft team, for windows rt 8.1 and windows 10
-arm32. state: testing.
+arm32. state: released.
 
 ## what changes
 
@@ -34,7 +34,7 @@ from upstream's release tag `v0.22.0`:
 
 ```
 python -I rt/edits/lightcraft-rt.py <the app's source>
-python -I rt/build/build.py lightcraft arm32
+python -I rt/build/build.py lightcraft arm32 --variant thin
 ```
 
 the setup and the kits: `rt/RECIPE.md`.

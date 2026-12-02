@@ -2,7 +2,7 @@
 # WinForms Setup carrying the package folder as gzip resources with SHA-256 (payload.list).
 #   powershell -File rt\installer\build-installer.ps1 -App pdfcraft -Package <folder> -Version 0.22.0 [-Out D] [-Work D]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('pdfcraft', 'photocraft', 'gridcraft', 'wordcraft', 'deckcraft', 'vectorcraft', 'soundcraft', 'designcraft', 'cadcraft', 'lightcraft', 'figcraft', 'filmcraft')][string]$App,
+    [Parameter(Mandatory = $true)][ValidateSet('pdfcraft', 'photocraft', 'gridcraft', 'wordcraft', 'deckcraft', 'vectorcraft', 'soundcraft', 'designcraft', 'cadcraft', 'lightcraft', 'figcraft', 'filmcraft', 'effectcraft')][string]$App,
     [Parameter(Mandatory = $true)][string]$Package,
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Flavor = 'arm32',
@@ -123,6 +123,15 @@ $apps = @{
         ProgId = 'FilmCraftRT.Project'; TypeName = 'FilmCraft project'; TypesText = 'FilmCraft projects'
         Ext = @('.fcproj', '.filmcraft')
         Accent = '0x8b5cf6'; DocIcon = '0'; Icon = 'F:\craft-rt\src\filmcraft\assets\app-icon\filmcraft.ico'
+    }
+    # upstream's MSI registers no types; here "Open with" (never the default) for EffectCraft projects
+    'effectcraft' = @{
+        Name = 'EffectCraft RT'; Exe = 'effectcraft.exe'; Exes = @('effectcraft.exe', 'effectcraft-cli.exe')
+        Desc = 'EffectCraft RT - motion graphics and visual effects for Windows RT and ARM32 Windows'
+        Comments = 'unofficial build of EffectCraft by the ArtCraft team'; Url = 'https://github.com/hamed7ir/craft-rt'
+        ProgId = 'EffectCraftRT.Project'; TypeName = 'EffectCraft project'; TypesText = 'EffectCraft projects'
+        Ext = @('.ecproj', '.ecprojx')
+        Accent = '0xe0368f'; DocIcon = '0'; Icon = 'F:\craft-rt\src\effectcraft\assets\app-icon\effectcraft.ico'
     }
 }
 $a = $apps[$App]

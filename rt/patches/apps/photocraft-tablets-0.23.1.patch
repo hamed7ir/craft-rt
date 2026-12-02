@@ -1,0 +1,1598 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 860de3a..c530715 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1489,6 +1489,14 @@ dependencies = [
+  "winsafe",
+ ]
+ 
++[[package]]
++name = "craft-rt-gles2"
++version = "0.1.0"
++dependencies = [
++ "glow",
++ "log",
++]
++
+ [[package]]
+ name = "craft-ui"
+ version = "0.1.0"
+@@ -1906,6 +1914,7 @@ dependencies = [
+  "egui-wgpu",
+  "egui-winit",
+  "egui_glow",
++ "glow",
+  "glutin",
+  "glutin-winit",
+  "image",
+@@ -5793,6 +5802,7 @@ dependencies = [
+  "chrono",
+  "craft-i18n",
+  "craft-print",
++ "craft-rt-gles2",
+  "craft-ui",
+  "craft-update",
+  "eframe",
+diff --git a/apps/photocraft/build.rs b/apps/photocraft/build.rs
+index 5a44e6d..5938d21 100644
+--- a/apps/photocraft/build.rs
++++ b/apps/photocraft/build.rs
+@@ -17,6 +17,9 @@ fn main() {
+     // the print command checks for it first and reports an error instead.
+     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:windows.data.pdf.dll");
++        // PhotoCraft RT: the print-capabilities DLL too, as PdfCraft does: trimmed Windows (and RT 8.1, unverified)
++        // may lack it, and a load-time import of a missing DLL stops the program before main.
++        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:prntvpt.dll");
+         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+     }
+     // PhotoCraft RT: Windows RT 8.1 programs at subsystem 6.02 (32-bit Arm), as 7-Zip RT and MDM RT; this comes
+diff --git a/apps/photocraft/src/main.rs b/apps/photocraft/src/main.rs
+index ff5a6d0..0628e78 100644
+--- a/apps/photocraft/src/main.rs
++++ b/apps/photocraft/src/main.rs
+@@ -598,6 +598,15 @@ fn main() -> eframe::Result {
+                     app.watch_window_device(&rs.device);
+                 }
+             }
++            // PhotoCraft RT: wgpu has no backend here; the canvas draws on eframe's glow renderer instead (OpenGL ES
++            // 2.0 on ANGLE, canvas/gles_canvas.rs).
++            #[cfg(any(target_arch = "arm", craft_rt_angle))]
++            if let Some(gl) = cc.gl.clone()
++                && std::env::var_os("PHOTOCRAFT_CPU_CANVAS").is_none()
++                && mode != photocraft_engine::prefs::RenderingMode::Cpu
++            {
++                app.set_gles(gl);
++            }
+             let fallback_reason = std::env::var("PHOTOCRAFT_GPU_STARTUP_FAILURE").ok().or_else(|| {
+                 (app.perf.gpu_info.canvas == "cpu" && mode != photocraft_engine::prefs::RenderingMode::Cpu)
+                     .then(|| app.perf.gpu_info.fallback.clone())
+@@ -728,6 +737,22 @@ fn main() -> eframe::Result {
+             s.finish();
+         }
+     }
++    // PhotoCraft RT: ANGLE's Direct3D 9 renderer (the first try on 32-bit Arm) didn't start, so not a Tegra: once more
++    // in a fresh process with its Direct3D 11 renderer (feature level 9_3 GPUs such as Adreno), unless CRAFT_ANGLE
++    // was set by hand (the child gets it, so this happens once).
++    #[cfg(any(target_arch = "arm", craft_rt_angle))]
++    if !app_created.load(std::sync::atomic::Ordering::Relaxed) && result.is_err() && std::env::var_os("CRAFT_ANGLE").is_none() {
++        log::error!("OpenGL ES on ANGLE didn't start ({}); trying ANGLE's Direct3D 11 renderer", result.as_ref().err().map(ToString::to_string).unwrap_or_default());
++        if let Some(s) = sentinel.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
++            s.finish();
++        }
++        if let Ok(exe) = std::env::current_exe() {
++            match std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("CRAFT_ANGLE", "d3d11").spawn() {
++                Ok(_) => return Ok(()),
++                Err(error) => log::error!("could not start again with Direct3D 11: {error}"),
++            }
++        }
++    }
+     // Retry in a fresh process: winit event loops cannot be recreated reliably in-process.
+     // Only renderer initialization failures qualify; never restart after editing has begun.
+     if retry_cpu && !app_created.load(std::sync::atomic::Ordering::Relaxed) && matches!(&result, Err(eframe::Error::Wgpu(_))) {
+diff --git a/apps/photocraft-cli/build.rs b/apps/photocraft-cli/build.rs
+index 3951c46..d64d2c4 100644
+--- a/apps/photocraft-cli/build.rs
++++ b/apps/photocraft-cli/build.rs
+@@ -18,6 +18,8 @@ fn main() -> std::io::Result<()> {
+     // the print command checks for it first and reports an error instead.
+     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:windows.data.pdf.dll");
++        // PhotoCraft RT: the print-capabilities DLL too (see apps/photocraft/build.rs).
++        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:prntvpt.dll");
+         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+     }
+     let mut res = winresource::WindowsResource::new();
+diff --git a/crates/rt-gles2/Cargo.toml b/crates/rt-gles2/Cargo.toml
+new file mode 100644
+index 0000000..3e2bce5
+--- /dev/null
++++ b/crates/rt-gles2/Cargo.toml
+@@ -0,0 +1,17 @@
++[package]
++name = "craft-rt-gles2"
++version = "0.1.0"
++edition = "2024"
++license = "MIT OR Apache-2.0"
++description = "Craft RT: an OpenGL ES 2.0 document canvas for egui_glow (tiles with mips, checkerboard, drop shadow, pixel grid, display LUT), for Windows RT GPUs that ANGLE gives ES 2.0 only"
++publish = false
++
++# The one place GL is called (glow's API is unsafe): src/lib.rs allows it, nothing else does. Like photocraft-tablet,
++# the workspace's other isolated `unsafe` crate; every other crate keeps `unsafe_code = "forbid"`.
++[lints.rust]
++unsafe_code = "deny"
++
++[dependencies]
++# The same glow eframe uses (its glow renderer hands this crate its context).
++glow = "0.17"
++log = "0.4"
+diff --git a/crates/rt-gles2/src/lib.rs b/crates/rt-gles2/src/lib.rs
+new file mode 100644
+index 0000000..f10d77a
+--- /dev/null
++++ b/crates/rt-gles2/src/lib.rs
+@@ -0,0 +1,814 @@
++//! Craft RT: an OpenGL ES 2.0 document canvas for egui_glow paint callbacks, for GPUs that ANGLE gives ES 2.0 only
++//! (Windows RT: Direct3D 9 on the Tegra tablets, Direct3D 11 feature level 9_3 on Adreno), below wgpu's minimum.
++//!
++//! A document is a set of tiles holding premultiplied RGBA8 (sRGB-encoded, as egui blends), with mipmaps; each frame
++//! draws the visible tiles: trilinear when zoomed out, bilinear, anti-aliased sharp texels at integer and high zoom,
++//! over a checkerboard, with an optional drop shadow, pixel grid and colour-management display LUT (a 2D atlas: ES 2
++//! has no 3D textures). Shaders are GLSL ES 1.00 sized for shader model 2 (the Tegras' Direct3D 9 driver: ps_2 limits,
++//! 7 varyings); a variant that doesn't compile falls back to a simpler one.
++//!
++//! Safe API: uploads may come from any thread and are queued; GL objects are only touched in [`Canvas::draw`], which
++//! must run where the context is current (egui_glow's paint callback, which restores its own state afterwards).
++#![allow(unsafe_code)] // glow's API is unsafe; this crate is where the canvas calls it (see Cargo.toml)
++
++use std::collections::HashMap;
++use std::sync::{Arc, Mutex, PoisonError};
++
++use glow::HasContext as _;
++
++/// Pixels a tile stores beyond the part it draws, so filtering at tile seams reads its neighbour's pixels.
++const APRON: u32 = 8;
++
++/// What the context offers, from [`Canvas::new`].
++#[derive(Clone, Debug, Default)]
++pub struct Caps {
++    pub max_texture: u32,
++    /// GL_OES_texture_npot: mipmapped textures of any size (the Tegras), else powers of two (Adreno at 9_3).
++    pub npot: bool,
++    pub renderer: String,
++    pub version: String,
++}
++
++/// Canvas colours.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Style {
++    /// Checker square side in points (0 = white under transparency).
++    pub checker_square: f32,
++    pub checker_light: [f32; 3],
++    pub checker_dark: [f32; 3],
++    pub gamut_color: [f32; 3],
++    pub gamut_opacity: f32,
++}
++
++impl Default for Style {
++    fn default() -> Self {
++        Self { checker_square: 8.0, checker_light: [1.0; 3], checker_dark: [0.8; 3], gamut_color: [0.5; 3], gamut_opacity: 1.0 }
++    }
++}
++
++/// One view to draw, in the units of egui's paint callback.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct View {
++    pub doc: u64,
++    pub doc_size: [u32; 2],
++    /// The whole screen in physical pixels, and physical pixels per egui point.
++    pub screen_px: [u32; 2],
++    pub pixels_per_point: f32,
++    /// The view rect's centre in points.
++    pub rect_center: [f32; 2],
++    /// The clip rect in physical pixels: left, top, width, height.
++    pub clip_px: [i32; 4],
++    /// Points per document pixel, the document point at the rect centre, clockwise rotation in radians.
++    pub zoom: f32,
++    pub center: [f32; 2],
++    pub rotation: f32,
++    pub shadow: bool,
++    /// Pixel grid strength (0 = none).
++    pub grid: f32,
++    /// Display LUT of (doc, output) to apply, and whether to mark out-of-gamut colours.
++    pub lut: Option<(u64, u32)>,
++    pub gamut_warning: bool,
++    /// A Pattern Preview copy's offset in document pixels.
++    pub offset: [f32; 2],
++}
++
++struct Pending {
++    x: u32,
++    y: u32,
++    w: u32,
++    h: u32,
++    rgba: Vec<u8>,
++}
++
++struct Tile {
++    /// Document pixels drawn from this tile: x0, y0, x1, y1.
++    core: [u32; 4],
++    /// Document pixels stored (core plus apron, inside the document): x, y, w, h.
++    stored: [u32; 4],
++    tex_size: [u32; 2],
++    tex: Option<glow::Texture>,
++    pending: Vec<Pending>,
++    dirty: bool,
++}
++
++struct Doc {
++    size: [u32; 2],
++    tiles: Vec<Tile>,
++}
++
++struct Lut {
++    size: u32,
++    tex: Option<glow::Texture>,
++    upload: Option<Vec<u8>>,
++}
++
++#[derive(Default)]
++struct State {
++    docs: HashMap<u64, Doc>,
++    luts: HashMap<(u64, u32), Lut>,
++    style: Style,
++    dead: Vec<glow::Texture>,
++    released: bool,
++}
++
++const SHARP: u8 = 1;
++const GRID: u8 = 2;
++const LUT: u8 = 4;
++const SHADOW: u8 = 8;
++const SHADOW_FULL: u8 = 16;
++
++struct Program {
++    program: glow::Program,
++    u_a: Option<glow::UniformLocation>,
++    u_b: Option<glow::UniformLocation>,
++    u_c: Option<glow::UniformLocation>,
++    u_h: Option<glow::UniformLocation>,
++    u_quad: Option<glow::UniformLocation>,
++    u_offset: Option<glow::UniformLocation>,
++    u_tex_r: Option<glow::UniformLocation>,
++    u_ref: Option<glow::UniformLocation>,
++    u_fa: Option<glow::UniformLocation>,
++    u_tr: Option<glow::UniformLocation>,
++    u_ck: Option<glow::UniformLocation>,
++    u_light: Option<glow::UniformLocation>,
++    u_dark: Option<glow::UniformLocation>,
++    u_gamut: Option<glow::UniformLocation>,
++    u_lut_size: Option<glow::UniformLocation>,
++    u_tex: Option<glow::UniformLocation>,
++    u_lut: Option<glow::UniformLocation>,
++}
++
++#[derive(Default)]
++struct Gl {
++    corners: Option<glow::Buffer>,
++    programs: HashMap<u8, Option<Program>>,
++}
++
++struct Shared {
++    state: Mutex<State>,
++    gl: Mutex<Gl>,
++    caps: Caps,
++}
++
++fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
++    m.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++/// The canvas: documents' tiles and display LUTs, shared with the paint callback. Cheap to clone.
++#[derive(Clone)]
++pub struct Canvas {
++    shared: Arc<Shared>,
++}
++
++/// Bytes a `size` document takes as tiles of `side` (with mips: a third more than level 0).
++pub fn texture_bytes(size: [u32; 2], side: u32, npot: bool) -> u64 {
++    tiles_for(size, side, npot).iter().map(|t| t.tex_size[0] as u64 * t.tex_size[1] as u64 * 4 * 4 / 3).sum()
++}
++
++fn tiles_for(size: [u32; 2], side: u32, npot: bool) -> Vec<Tile> {
++    let [w, h] = size;
++    let fit = |v: u32| if npot { v.max(1) } else { v.max(1).next_power_of_two() };
++    let tile = |core: [u32; 4], stored: [u32; 4]| Tile { core, stored, tex_size: [fit(stored[2]), fit(stored[3])], tex: None, pending: Vec::new(), dirty: false };
++    if w <= side && h <= side {
++        return vec![tile([0, 0, w, h], [0, 0, w, h])];
++    }
++    let step = side.saturating_sub(2 * APRON).max(64);
++    let mut out = Vec::new();
++    let mut y = 0;
++    while y < h {
++        let mut x = 0;
++        while x < w {
++            let core = [x, y, (x + step).min(w), (y + step).min(h)];
++            let (sx0, sy0) = (core[0].saturating_sub(APRON), core[1].saturating_sub(APRON));
++            let (sx1, sy1) = ((core[2] + APRON).min(w), (core[3] + APRON).min(h));
++            out.push(tile(core, [sx0, sy0, sx1 - sx0, sy1 - sy0]));
++            x += step;
++        }
++        y += step;
++    }
++    out
++}
++
++impl Canvas {
++    /// Read the context's limits and extensions; call where it is current (the app creator).
++    pub fn new(gl: &glow::Context) -> Self {
++        // Test switches for the desktop build: CRAFT_RT_GLES2_MAX_TEXTURE=2048 acts like a Tegra 3 (4096 like a Tegra
++        // 4), CRAFT_RT_GLES2_POT=1 like an Adreno at feature level 9_3 (no OES_texture_npot: power-of-two tiles).
++        let env_max = std::env::var("CRAFT_RT_GLES2_MAX_TEXTURE").ok().and_then(|v| v.parse::<u32>().ok()).filter(|m| *m >= 256);
++        let pot = std::env::var_os("CRAFT_RT_GLES2_POT").is_some();
++        // SAFETY: plain queries on the current context.
++        let caps = unsafe {
++            let max = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(256) as u32;
++            // ES 3 has NPOT textures (mipmaps and all) in core and need not list the extension.
++            let npot = gl.version().major >= 3 || gl.supported_extensions().contains("GL_OES_texture_npot");
++            Caps {
++                max_texture: env_max.map_or(max, |m| m.min(max)),
++                npot: npot && !pot,
++                renderer: gl.get_parameter_string(glow::RENDERER),
++                version: gl.get_parameter_string(glow::VERSION),
++            }
++        };
++        Self { shared: Arc::new(Shared { state: Mutex::default(), gl: Mutex::default(), caps }) }
++    }
++
++    pub fn caps(&self) -> &Caps {
++        &self.shared.caps
++    }
++
++    /// Make document `key` a `size` tile set of `side` (keeps the one it has when the size matches).
++    pub fn ensure_doc(&self, key: u64, size: [u32; 2], side: u32) {
++        let mut st = lock(&self.shared.state);
++        if st.docs.get(&key).is_some_and(|d| d.size == size) {
++            return;
++        }
++        if let Some(old) = st.docs.remove(&key) {
++            let dead: Vec<glow::Texture> = old.tiles.into_iter().filter_map(|t| t.tex).collect();
++            st.dead.extend(dead);
++        }
++        st.released = false;
++        st.docs.insert(key, Doc { size, tiles: tiles_for(size, side, self.shared.caps.npot) });
++    }
++
++    pub fn has(&self, key: u64, size: [u32; 2]) -> bool {
++        lock(&self.shared.state).docs.get(&key).is_some_and(|d| d.size == size)
++    }
++
++    /// The GPU bytes of document `key`'s tiles (with mips).
++    pub fn doc_bytes(&self, key: u64) -> Option<u64> {
++        lock(&self.shared.state).docs.get(&key).map(|d| d.tiles.iter().map(|t| t.tex_size[0] as u64 * t.tex_size[1] as u64 * 4 * 4 / 3).sum())
++    }
++
++    /// Queue `rgba` (premultiplied RGBA8, `size[0] * size[1]`) for `origin..origin+size` of document `key`. False
++    /// when the document isn't there or the rectangle doesn't fit.
++    pub fn upload_rect(&self, key: u64, origin: [u32; 2], size: [u32; 2], rgba: &[u8]) -> bool {
++        let mut st = lock(&self.shared.state);
++        let Some(d) = st.docs.get_mut(&key) else { return false };
++        if rgba.len() as u64 != size[0] as u64 * size[1] as u64 * 4 || origin[0].saturating_add(size[0]) > d.size[0] || origin[1].saturating_add(size[1]) > d.size[1] {
++            return false;
++        }
++        let (rx0, ry0, rx1, ry1) = (origin[0], origin[1], origin[0] + size[0], origin[1] + size[1]);
++        for t in &mut d.tiles {
++            let [sx, sy, sw, sh] = t.stored;
++            let (x0, y0, x1, y1) = (rx0.max(sx), ry0.max(sy), rx1.min(sx + sw), ry1.min(sy + sh));
++            if x0 >= x1 || y0 >= y1 {
++                continue;
++            }
++            let row = ((x1 - x0) * 4) as usize;
++            let mut part = Vec::with_capacity(row * (y1 - y0) as usize);
++            for y in y0..y1 {
++                let start = (((y - ry0) * size[0] + (x0 - rx0)) * 4) as usize;
++                part.extend_from_slice(&rgba[start..start + row]);
++            }
++            t.pending.push(Pending { x: x0 - sx, y: y0 - sy, w: x1 - x0, h: y1 - y0, rgba: part });
++            t.dirty = true;
++        }
++        true
++    }
++
++    pub fn remove_doc(&self, key: u64) {
++        let mut st = lock(&self.shared.state);
++        if let Some(old) = st.docs.remove(&key) {
++            let dead: Vec<glow::Texture> = old.tiles.into_iter().filter_map(|t| t.tex).collect();
++            st.dead.extend(dead);
++        }
++    }
++
++    /// Free documents and LUTs whose document isn't in `live`.
++    pub fn retain(&self, live: &[u64]) {
++        let mut st = lock(&self.shared.state);
++        let gone: Vec<u64> = st.docs.keys().copied().filter(|k| !live.contains(k)).collect();
++        for k in gone {
++            if let Some(old) = st.docs.remove(&k) {
++                let dead: Vec<glow::Texture> = old.tiles.into_iter().filter_map(|t| t.tex).collect();
++                st.dead.extend(dead);
++            }
++        }
++        let gone: Vec<(u64, u32)> = st.luts.keys().copied().filter(|k| !live.contains(&k.0)).collect();
++        for k in gone {
++            if let Some(tex) = st.luts.remove(&k).and_then(|l| l.tex) {
++                st.dead.push(tex);
++            }
++        }
++    }
++
++    /// Set (or clear) the display LUT of `key`: `size`³ RGBA8 texels, red fastest; RGB is the display colour, alpha
++    /// 255 marks out-of-gamut colours. False when it is malformed or too wide for a texture (`size`² columns).
++    pub fn set_lut(&self, key: (u64, u32), size: u32, rgba: Option<&[u8]>) -> bool {
++        let mut st = lock(&self.shared.state);
++        let old = st.luts.remove(&key).and_then(|l| l.tex);
++        st.dead.extend(old);
++        let Some(bytes) = rgba else { return true };
++        let n = size as usize;
++        if size < 2 || bytes.len() != n * n * n * 4 || (n * n) as u32 > self.shared.caps.max_texture {
++            return false;
++        }
++        // From r + g·n + b·n² to an atlas row y = g, column x = r + b·n (n² wide, n high).
++        let mut atlas = vec![0u8; bytes.len()];
++        for b in 0..n {
++            for g in 0..n {
++                for r in 0..n {
++                    let src = (r + g * n + b * n * n) * 4;
++                    let dst = (g * n * n + b * n + r) * 4;
++                    atlas[dst..dst + 4].copy_from_slice(&bytes[src..src + 4]);
++                }
++            }
++        }
++        st.luts.insert(key, Lut { size, tex: None, upload: Some(atlas) });
++        true
++    }
++
++    pub fn set_style(&self, style: Style) {
++        lock(&self.shared.state).style = style;
++    }
++
++    /// Free everything (a fault); later uploads start over.
++    pub fn release(&self) {
++        let mut st = lock(&self.shared.state);
++        let dead: Vec<glow::Texture> = st.docs.drain().flat_map(|(_, d)| d.tiles.into_iter().filter_map(|t| t.tex)).collect();
++        st.dead.extend(dead);
++        let luts: Vec<glow::Texture> = st.luts.drain().filter_map(|(_, l)| l.tex).collect();
++        st.dead.extend(luts);
++        st.released = true;
++    }
++
++    /// Apply the queued uploads and draw `v`. Call with `gl` current, from egui_glow's paint callback (it sets the
++    /// scissor to the clip rect before and restores its own state after).
++    pub fn draw(&self, gl: &glow::Context, v: &View) {
++        // SAFETY: GL calls on the context egui_glow made current for this callback; every object used was made by
++        // this canvas on that context.
++        unsafe { draw(&self.shared, gl, v) }
++    }
++}
++
++// ---------------------------------------------------------------------------------------------------------------
++// Shaders (GLSL ES 1.00)
++
++const PRECISION: &str = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
++
++// Precision: the Tegras run pixel shaders at FP20 (13-bit mantissa) while vertex shaders are FP32. So every value a
++// pixel shader works with stays small: positions are relative to a whole-pixel point near the view's centre (u_ref),
++// the shadow gets its distances to the four document edges from the vertex shader, and plain sampling reads the
++// texture coordinates straight from a varying. The error then stays near 0.25 device px at any zoom and image size.
++const VS_TILE: &str = r#"
++attribute vec2 a_corner;
++uniform vec4 u_a;      // screen w, h (device px), scale (device px per doc px), pixels per point
++uniform vec4 u_b;      // doc origin x, y (device px), doc w, h
++uniform vec4 u_h;      // cos, sin, centre x, y (doc px)
++uniform vec4 u_quad;   // drawn x, y, w, h (doc px)
++uniform vec2 u_offset; // Pattern Preview copy offset (doc px)
++uniform vec4 u_tex_r;  // stored x, y (doc px), texture w, h (texels)
++uniform vec2 u_ref;    // whole doc px near the view's centre
++varying vec4 v_t;      // texture coordinates; doc px relative to u_ref
++void main() {
++    vec2 d = u_quad.xy + u_quad.zw * a_corner;
++    v_t = vec4((d - u_tex_r.xy) / u_tex_r.zw, d - u_ref);
++    vec2 q = u_offset + d - u_h.zw;
++    vec2 r = vec2(q.x * u_h.x - q.y * u_h.y, q.x * u_h.y + q.y * u_h.x);
++    vec2 p = u_b.xy + u_h.zw * u_a.z + r * u_a.z;
++    vec2 n = p / u_a.xy * 2.0 - 1.0;
++    gl_Position = vec4(n.x, -n.y, 0.0, 1.0);
++}
++"#;
++
++const FS_TILE: &str = r#"
++uniform sampler2D u_tex;
++uniform vec4 u_fa;     // -, -, scale, -
++uniform vec4 u_c;      // mode, -, grid alpha, -
++uniform vec4 u_tr;     // u_ref minus stored x, y (whole texels), texture w, h (texels)
++uniform vec4 u_ck;     // checker phase at u_ref x, y (fraction of a cell), its cell parity, cells per doc px (0 = none)
++uniform vec3 u_light;
++uniform vec3 u_dark;
++#ifdef LUT
++uniform sampler2D u_lut;
++uniform vec4 u_gamut;    // gamut warning rgb, opacity (0 = no warning)
++uniform float u_lut_size;
++#endif
++varying vec4 v_t;
++void main() {
++    vec2 rel = v_t.zw;
++#ifdef SHARP
++    vec2 tt = rel - 0.5;
++    vec2 i = floor(tt);
++    vec2 f = clamp((tt - i - 0.5) * u_fa.z + 0.5, 0.0, 1.0);
++    vec4 col = texture2D(u_tex, (u_tr.xy + i + 0.5 + f) / u_tr.zw);
++#else
++    vec4 col = texture2D(u_tex, v_t.xy);
++#endif
++#ifdef LUT
++    if (col.a > 0.0) {
++        vec3 c = clamp(col.rgb / col.a, 0.0, 1.0) * (u_lut_size - 1.0);
++        float b0 = floor(c.b);
++        float b1 = min(b0 + 1.0, u_lut_size - 1.0);
++        float w = u_lut_size * u_lut_size;
++        float y = (c.g + 0.5) / u_lut_size;
++        vec4 l0 = texture2D(u_lut, vec2((c.r + 0.5 + b0 * u_lut_size) / w, y));
++        vec4 l1 = texture2D(u_lut, vec2((c.r + 0.5 + b1 * u_lut_size) / w, y));
++        vec4 l = mix(l0, l1, c.b - b0);
++        vec3 shown = l.a > 0.5 ? mix(l.rgb, u_gamut.rgb, u_gamut.a) : l.rgb;
++        col = vec4(shown * col.a, col.a);
++    }
++#endif
++    vec3 back = vec3(1.0);
++    if (u_ck.w > 0.0) {
++        vec2 cell = floor(u_ck.xy + rel * u_ck.w);
++        back = fract((cell.x + cell.y + u_ck.z) * 0.5) > 0.25 ? u_dark : u_light;
++    }
++    vec3 rgb = col.rgb + back * (1.0 - col.a);
++#ifdef GRID
++    float grid = u_c.z * col.a;
++    vec2 e = fract(rel) * u_fa.z;
++    if (grid > 0.0 && (e.x < 1.0 || e.y < 1.0)) {
++        float s = smoothstep(0.35, 0.75, dot(rgb, vec3(0.299, 0.587, 0.114)));
++        float white = grid * (1.0 - s);
++        float black = grid * 0.64 * s;
++        rgb = rgb * (1.0 - white - black) + vec3(white);
++    }
++#endif
++    gl_FragColor = vec4(rgb, 1.0);
++}
++"#;
++
++const VS_SHADOW: &str = r#"
++attribute vec2 a_corner;
++uniform vec4 u_a;      // screen w, h (device px), scale, pixels per point
++uniform vec4 u_b;      // doc origin x, y (device px), doc w, h
++uniform vec4 u_h;      // cos, sin, centre x, y (doc px)
++uniform vec4 u_quad;   // x, y, w, h (device px)
++varying vec4 v_e;      // unrotated device px from the document's left/top edges, then from its right/bottom edges
++void main() {
++    vec2 p = u_quad.xy + u_quad.zw * a_corner;
++    vec2 q = (p - u_b.xy - u_h.zw * u_a.z) / u_a.z;
++    vec2 d = vec2(q.x * u_h.x + q.y * u_h.y, -q.x * u_h.y + q.y * u_h.x) + u_h.zw;
++    v_e = vec4(d * u_a.z, (d - u_b.zw) * u_a.z);
++    vec2 n = p / u_a.xy * 2.0 - 1.0;
++    gl_Position = vec4(n.x, -n.y, 0.0, 1.0);
++}
++"#;
++
++const FS_SHADOW: &str = r#"
++uniform vec4 u_fa;     // -, -, -, pixels per point
++varying vec4 v_e;
++vec2 erf2(vec2 x) {
++    vec2 s = sign(x);
++    vec2 a = abs(x);
++    vec2 t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
++    t = t * t;
++    return s - s / (t * t);
++}
++float box_blur(vec4 e, float sigma) {
++    float k = 0.70710678 / sigma;
++    vec2 q = (erf2(e.xy * k) - erf2(e.zw * k)) * 0.5;
++    return q.x * q.y;
++}
++void main() {
++    // Inside the document its tiles draw over the shadow anyway.
++    if (v_e.x >= 0.0 && v_e.y >= 0.0 && v_e.z < 0.0 && v_e.w < 0.0) {
++        discard;
++    }
++    float u = u_fa.w;
++    float a = box_blur(v_e - vec4(0.0, 7.0 * u, 0.0, 7.0 * u), 16.0 * u) * 0.40;
++#ifdef SHADOW_FULL
++    float contact = box_blur(v_e - vec4(0.0, 0.75 * u, 0.0, 0.75 * u), 1.25 * u) * 0.30;
++    a = 1.0 - (1.0 - a) * (1.0 - contact);
++#endif
++    gl_FragColor = vec4(0.0, 0.0, 0.0, a);
++}
++"#;
++
++/// Sampling mode: 0 trilinear, 1 bilinear, 2 anti-aliased nearest.
++fn filter_mode(scale: f32) -> f32 {
++    if scale < 0.999 {
++        0.0
++    } else if (scale - scale.round()).abs() < 1e-3 || scale >= 2.0 {
++        2.0
++    } else {
++        1.0
++    }
++}
++
++unsafe fn compile(gl: &glow::Context, flags: u8) -> Option<Program> {
++    let mut defines = String::new();
++    for (bit, name) in [(SHARP, "SHARP"), (GRID, "GRID"), (LUT, "LUT"), (SHADOW_FULL, "SHADOW_FULL")] {
++        if flags & bit != 0 {
++            defines.push_str(&format!("#define {name} 1\n"));
++        }
++    }
++    let (vs_src, fs_src) = if flags & SHADOW != 0 { (VS_SHADOW, FS_SHADOW) } else { (VS_TILE, FS_TILE) };
++    unsafe {
++        let program = gl.create_program().ok()?;
++        let mut shaders = Vec::new();
++        // Vertex shaders always highp (GLSL ES guarantees it there; no uniform is shared with the pixel shader).
++        let vs = format!("precision highp float;\n{vs_src}");
++        for (kind, src) in [(glow::VERTEX_SHADER, vs), (glow::FRAGMENT_SHADER, format!("{PRECISION}{defines}{fs_src}"))] {
++            let Ok(s) = gl.create_shader(kind) else {
++                gl.delete_program(program);
++                return None;
++            };
++            gl.shader_source(s, &src);
++            gl.compile_shader(s);
++            if !gl.get_shader_compile_status(s) {
++                log::warn!("gles2 canvas: shader variant {flags} doesn't compile: {}", gl.get_shader_info_log(s));
++                gl.delete_shader(s);
++                gl.delete_program(program);
++                return None;
++            }
++            gl.attach_shader(program, s);
++            shaders.push(s);
++        }
++        gl.bind_attrib_location(program, 0, "a_corner");
++        gl.link_program(program);
++        for s in shaders {
++            gl.detach_shader(program, s);
++            gl.delete_shader(s);
++        }
++        if !gl.get_program_link_status(program) {
++            // ANGLE compiles the HLSL at link time: a shader model 2 limit shows up here.
++            log::warn!("gles2 canvas: shader variant {flags} doesn't link: {}", gl.get_program_info_log(program));
++            gl.delete_program(program);
++            return None;
++        }
++        let u = |name: &str| gl.get_uniform_location(program, name);
++        Some(Program {
++            program,
++            u_a: u("u_a"),
++            u_b: u("u_b"),
++            u_c: u("u_c"),
++            u_h: u("u_h"),
++            u_quad: u("u_quad"),
++            u_offset: u("u_offset"),
++            u_tex_r: u("u_tex_r"),
++            u_ref: u("u_ref"),
++            u_fa: u("u_fa"),
++            u_tr: u("u_tr"),
++            u_ck: u("u_ck"),
++            u_light: u("u_light"),
++            u_dark: u("u_dark"),
++            u_gamut: u("u_gamut"),
++            u_lut_size: u("u_lut_size"),
++            u_tex: u("u_tex"),
++            u_lut: u("u_lut"),
++        })
++    }
++}
++
++/// The program for `flags`, or the nearest simpler variant that compiles (fewer features rather than none).
++unsafe fn program<'a>(gl: &glow::Context, cache: &'a mut HashMap<u8, Option<Program>>, flags: u8) -> Option<&'a Program> {
++    let mut chain = vec![flags];
++    if flags & SHADOW != 0 {
++        chain.push(SHADOW);
++    } else {
++        if flags & GRID != 0 {
++            chain.push(flags & !GRID);
++        }
++        if flags & SHARP != 0 {
++            chain.push(flags & !(GRID | SHARP));
++        }
++        if flags & LUT != 0 {
++            chain.push(0);
++        }
++    }
++    let mut found = None;
++    for f in chain {
++        if !cache.contains_key(&f) {
++            let p = unsafe { compile(gl, f) };
++            cache.insert(f, p);
++        }
++        if cache.get(&f).is_some_and(Option::is_some) {
++            found = Some(f);
++            break;
++        }
++    }
++    cache.get(&found?).and_then(Option::as_ref)
++}
++
++unsafe fn apply_pending(gl: &glow::Context, t: &mut Tile) {
++    if t.pending.is_empty() && !t.dirty {
++        return;
++    }
++    unsafe {
++        let tex = match t.tex {
++            Some(tex) => tex,
++            None => {
++                let Ok(tex) = gl.create_texture() else { return };
++                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
++                // Transparent until uploaded, padding included: the mips fade out at the document's edge.
++                let zeros = vec![0u8; t.tex_size[0] as usize * t.tex_size[1] as usize * 4];
++                gl.tex_image_2d(
++                    glow::TEXTURE_2D,
++                    0,
++                    glow::RGBA as i32,
++                    t.tex_size[0] as i32,
++                    t.tex_size[1] as i32,
++                    0,
++                    glow::RGBA,
++                    glow::UNSIGNED_BYTE,
++                    glow::PixelUnpackData::Slice(Some(&zeros)),
++                );
++                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
++                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
++                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
++                t.tex = Some(tex);
++                tex
++            }
++        };
++        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
++        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
++        for p in t.pending.drain(..) {
++            gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, p.x as i32, p.y as i32, p.w as i32, p.h as i32, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&p.rgba)));
++        }
++        if t.dirty {
++            gl.generate_mipmap(glow::TEXTURE_2D);
++            t.dirty = false;
++        }
++    }
++}
++
++unsafe fn apply_lut(gl: &glow::Context, l: &mut Lut) {
++    let Some(atlas) = l.upload.take() else { return };
++    unsafe {
++        let tex = match l.tex {
++            Some(t) => t,
++            None => {
++                let Ok(t) = gl.create_texture() else { return };
++                l.tex = Some(t);
++                t
++            }
++        };
++        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
++        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
++        let n = l.size as i32;
++        gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA as i32, n * n, n, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&atlas)));
++        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
++        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
++        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
++        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
++    }
++}
++
++unsafe fn draw(shared: &Shared, gl: &glow::Context, v: &View) {
++    let mut st = lock(&shared.state);
++    if st.released {
++        return;
++    }
++    let mut glo = lock(&shared.gl);
++    unsafe {
++        for t in st.dead.drain(..) {
++            gl.delete_texture(t);
++        }
++        // Every queued upload, not only this view's document: a background view's would wait otherwise.
++        for d in st.docs.values_mut() {
++            for t in &mut d.tiles {
++                apply_pending(gl, t);
++            }
++        }
++        for l in st.luts.values_mut() {
++            apply_lut(gl, l);
++        }
++        let corners = match glo.corners {
++            Some(b) => b,
++            None => {
++                let Ok(b) = gl.create_buffer() else { return };
++                let c: [f32; 12] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0];
++                let bytes: Vec<u8> = c.iter().flat_map(|x| x.to_le_bytes()).collect();
++                gl.bind_buffer(glow::ARRAY_BUFFER, Some(b));
++                gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::STATIC_DRAW);
++                glo.corners = Some(b);
++                b
++            }
++        };
++        let [sw, sh] = v.screen_px;
++        if sw == 0 || sh == 0 {
++            return;
++        }
++        // Whole-screen pixel coordinates; egui_glow's scissor clips to the view.
++        gl.viewport(0, 0, sw as i32, sh as i32);
++        gl.disable(glow::DEPTH_TEST);
++        gl.disable(glow::CULL_FACE);
++        // On ES 3 (the desktop test build, feature level 10+ adapters) egui_glow keeps its attributes in a real vertex
++        // array object that is still bound here: draw from the default one (ES 3 keeps vertex array 0) so egui's
++        // stays untouched; its painter binds it again after the callback. On ES 2 egui_glow emulates its VAO (egui
++        // patch 0002) and sets its attributes again on every bind, and there is no vertex array to unbind.
++        if gl.version().major >= 3 {
++            gl.bind_vertex_array(None);
++        }
++        gl.bind_buffer(glow::ARRAY_BUFFER, Some(corners));
++        gl.enable_vertex_attrib_array(0);
++        gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 8, 0);
++
++        let ppp = v.pixels_per_point;
++        let scale = v.zoom * ppp;
++        let origin = [(v.rect_center[0] * ppp - v.center[0] * scale).round(), (v.rect_center[1] * ppp - v.center[1] * scale).round()];
++        let rot = if v.rotation.is_finite() && v.rotation.abs() >= 1e-8 { v.rotation } else { 0.0 };
++        let (cos, sin) = if rot == 0.0 { (1.0f32, 0.0f32) } else { (rot.cos(), rot.sin()) };
++        let a = [sw as f32, sh as f32, scale, ppp];
++        let b = [origin[0], origin[1], v.doc_size[0] as f32, v.doc_size[1] as f32];
++        let h = [cos, sin, v.center[0], v.center[1]];
++        let off = v.offset.map(|x| if x.is_finite() { x } else { 0.0 });
++        let to_px = |x: f32, y: f32| {
++            let (qx, qy) = (x - h[2], y - h[3]);
++            [b[0] + h[2] * scale + (qx * cos - qy * sin) * scale, b[1] + h[3] * scale + (qx * sin + qy * cos) * scale]
++        };
++        let screen_box = |pts: [[f32; 2]; 4]| {
++            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
++            for q in pts {
++                x0 = x0.min(q[0]);
++                y0 = y0.min(q[1]);
++                x1 = x1.max(q[0]);
++                y1 = y1.max(q[1]);
++            }
++            (x0, y0, x1, y1)
++        };
++
++        if v.shadow
++            && let Some(prog) = program(gl, &mut glo.programs, SHADOW | SHADOW_FULL)
++        {
++            let (x0, y0, x1, y1) = screen_box([to_px(0.0, 0.0), to_px(b[2], 0.0), to_px(b[2], b[3]), to_px(0.0, b[3])]);
++            let pad = 64.0 * ppp;
++            gl.use_program(Some(prog.program));
++            gl.uniform_4_f32(prog.u_a.as_ref(), a[0], a[1], a[2], a[3]);
++            gl.uniform_4_f32(prog.u_b.as_ref(), b[0], b[1], b[2], b[3]);
++            gl.uniform_4_f32(prog.u_h.as_ref(), h[0], h[1], h[2], h[3]);
++            gl.uniform_4_f32(prog.u_quad.as_ref(), x0 - pad, y0 - pad, x1 - x0 + 2.0 * pad, y1 - y0 + 2.0 * pad);
++            gl.uniform_4_f32(prog.u_fa.as_ref(), a[0], a[1], a[2], a[3]);
++            gl.enable(glow::BLEND);
++            gl.blend_func_separate(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA, glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
++            gl.draw_arrays(glow::TRIANGLES, 0, 6);
++        }
++        gl.disable(glow::BLEND);
++
++        let Some(doc) = st.docs.get(&v.doc) else {
++            gl.disable_vertex_attrib_array(0);
++            return;
++        };
++        if doc.size != v.doc_size {
++            gl.disable_vertex_attrib_array(0);
++            return;
++        }
++        let mode = filter_mode(scale);
++        let style = st.style;
++        let square = if style.checker_square > 0.0 { (style.checker_square * ppp).round().max(1.0) } else { 0.0 };
++        // Whole doc px near the view's centre for this copy (see the precision note at the shaders).
++        let refp = [(h[2] - off[0]).round(), (h[3] - off[1]).round()].map(|x| if x.is_finite() { x } else { 0.0 });
++        // Checker cells are `square` device px from the document's origin: their phase and parity at refp, in f64.
++        let ck = if square > 0.0 && scale > 0.0 {
++            let k = f64::from(scale) / f64::from(square);
++            let (kx, ky) = (f64::from(refp[0]) * k, f64::from(refp[1]) * k);
++            let (ix, iy) = (kx.floor(), ky.floor());
++            [(kx - ix) as f32, (ky - iy) as f32, (ix + iy).rem_euclid(2.0) as f32, k as f32]
++        } else {
++            [0.0; 4]
++        };
++        let lut = v.lut.and_then(|k| st.luts.get(&k)).and_then(|l| l.tex.map(|t| (t, l.size)));
++        let mut flags = if mode > 1.5 { SHARP } else { 0 };
++        if v.grid > 0.0 {
++            flags |= GRID;
++        }
++        if lut.is_some() {
++            flags |= LUT;
++        }
++        let Some(prog) = program(gl, &mut glo.programs, flags) else {
++            gl.disable_vertex_attrib_array(0);
++            return;
++        };
++        gl.use_program(Some(prog.program));
++        gl.uniform_4_f32(prog.u_a.as_ref(), a[0], a[1], a[2], a[3]);
++        gl.uniform_4_f32(prog.u_b.as_ref(), b[0], b[1], b[2], b[3]);
++        gl.uniform_4_f32(prog.u_h.as_ref(), h[0], h[1], h[2], h[3]);
++        gl.uniform_4_f32(prog.u_fa.as_ref(), a[0], a[1], a[2], a[3]);
++        gl.uniform_4_f32(prog.u_c.as_ref(), mode, 0.0, v.grid, square);
++        gl.uniform_4_f32(prog.u_ck.as_ref(), ck[0], ck[1], ck[2], ck[3]);
++        gl.uniform_2_f32(prog.u_offset.as_ref(), off[0], off[1]);
++        gl.uniform_2_f32(prog.u_ref.as_ref(), refp[0], refp[1]);
++        gl.uniform_3_f32(prog.u_light.as_ref(), style.checker_light[0], style.checker_light[1], style.checker_light[2]);
++        gl.uniform_3_f32(prog.u_dark.as_ref(), style.checker_dark[0], style.checker_dark[1], style.checker_dark[2]);
++        gl.uniform_1_i32(prog.u_tex.as_ref(), 0);
++        if let Some((tex, size)) = lut {
++            gl.active_texture(glow::TEXTURE1);
++            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
++            gl.uniform_1_i32(prog.u_lut.as_ref(), 1);
++            gl.uniform_1_f32(prog.u_lut_size.as_ref(), size as f32);
++            let g = if v.gamut_warning { style.gamut_opacity } else { 0.0 };
++            gl.uniform_4_f32(prog.u_gamut.as_ref(), style.gamut_color[0], style.gamut_color[1], style.gamut_color[2], g);
++            gl.active_texture(glow::TEXTURE0);
++        }
++        let min_filter = if mode < 0.5 { glow::LINEAR_MIPMAP_LINEAR } else { glow::LINEAR };
++        let [cl, ct, cw, ch] = v.clip_px;
++        let (cx0, cy0, cx1, cy1) = (cl as f32, ct as f32, (cl + cw) as f32, (ct + ch) as f32);
++        for t in &doc.tiles {
++            let Some(tex) = t.tex else { continue };
++            let [x0, y0, x1, y1] = t.core.map(|q| q as f32);
++            let (bx0, by0, bx1, by1) = screen_box([to_px(off[0] + x0, off[1] + y0), to_px(off[0] + x1, off[1] + y0), to_px(off[0] + x1, off[1] + y1), to_px(off[0] + x0, off[1] + y1)]);
++            if bx1 < cx0 || by1 < cy0 || bx0 > cx1 || by0 > cy1 {
++                continue;
++            }
++            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
++            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, min_filter as i32);
++            gl.uniform_4_f32(prog.u_quad.as_ref(), x0, y0, x1 - x0, y1 - y0);
++            let (sx, sy, tw, th) = (t.stored[0] as f32, t.stored[1] as f32, t.tex_size[0] as f32, t.tex_size[1] as f32);
++            gl.uniform_4_f32(prog.u_tex_r.as_ref(), sx, sy, tw, th);
++            gl.uniform_4_f32(prog.u_tr.as_ref(), refp[0] - sx, refp[1] - sy, tw, th);
++            gl.draw_arrays(glow::TRIANGLES, 0, 6);
++        }
++        gl.disable_vertex_attrib_array(0);
++    }
++}
+diff --git a/crates/ui-egui/Cargo.toml b/crates/ui-egui/Cargo.toml
+index 10b1838..461b2af 100644
+--- a/crates/ui-egui/Cargo.toml
++++ b/crates/ui-egui/Cargo.toml
+@@ -61,6 +61,10 @@ sys-locale = "=0.3.2"
+ # Installed RAM for the GPU memory budget (`gpu_canvas::physical_memory`) and the user's decimal
+ # symbol (`i18n::decimal_separator`, a registry read): the safe binding the desktop app already
+ # uses, pinned to the same version.
++# PhotoCraft RT: the OpenGL ES 2.0 canvas (canvas/gles_canvas.rs) and its GL calls (the isolated unsafe crate).
++[target.'cfg(any(target_arch = "arm", craft_rt_angle))'.dependencies]
++craft-rt-gles2 = { path = "../rt-gles2" }
++
+ [target.'cfg(target_os = "windows")'.dependencies]
+ winsafe = { version = "=0.0.29", default-features = false, features = ["kernel", "dxgi", "advapi"] }
+ 
+diff --git a/crates/ui-egui/src/app/gpu.rs b/crates/ui-egui/src/app/gpu.rs
+index b38536a..4502f12 100644
+--- a/crates/ui-egui/src/app/gpu.rs
++++ b/crates/ui-egui/src/app/gpu.rs
+@@ -33,6 +33,18 @@ impl PhotocraftApp {
+         self.prefs_rt.gpu_style = None;
+     }
+ 
++    /// PhotoCraft RT: the GPU canvas on OpenGL ES 2.0 (eframe's glow renderer on ANGLE, canvas/gles_canvas.rs).
++    /// Call from the app creator with `cc.gl` (the context is current there).
++    #[cfg(any(target_arch = "arm", craft_rt_angle))]
++    pub fn set_gles(&mut self, gl: std::sync::Arc<eframe::glow::Context>) {
++        let tile = self.session.prefs().performance.cache_tile_size;
++        let gpu = gpu_canvas::GpuCanvas::with_gl(gl, Some(tile));
++        self.perf.gpu_info.set_adapter(&gpu.adapter_info());
++        self.perf.gpu_info.canvas = "gpu".into();
++        self.gpu = Some(gpu);
++        self.prefs_rt.gpu_style = None;
++    }
++
+     /// Begin preparing the compositor after the GPU canvas is initialized.
+     pub fn start_compositor(&mut self, ctx: &egui::Context) {
+         self.start_compositor_inner(ctx, false);
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index a8cf267..69c306b 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -246,7 +246,8 @@ impl PhotocraftApp {
+ }
+ 
+ impl eframe::App for PhotocraftApp {
+-    fn on_exit(&mut self) {
++    // PhotoCraft RT: with eframe's glow renderer (32-bit Arm, x86 test build) on_exit also gets the GL context.
++    fn on_exit(&mut self, #[cfg(any(target_arch = "arm", craft_rt_angle))] _gl: Option<&eframe::glow::Context>) {
+         if let Err(err) = tool_memory::save_on_exit(self) {
+             log::warn!("Preferences: could not save the final tool state: {err}");
+         }
+diff --git a/crates/ui-egui/src/canvas/display.rs b/crates/ui-egui/src/canvas/display.rs
+index f7cfd5a..c85fe91 100644
+--- a/crates/ui-egui/src/canvas/display.rs
++++ b/crates/ui-egui/src/canvas/display.rs
+@@ -293,6 +293,8 @@ pub(super) fn sync_display_lut(app: &mut PhotocraftApp, doc: &photocraft_doc::Do
+     }
+     // Keep the curve/matrix/curve stages separate: interpolating a finished display
+     // transform on a 33³ lattice crushes shadows when the monitor curve is steep near zero.
++    // PhotoCraft RT: the OpenGL ES 2.0 canvas has no integer curve lookups for this stage: the LUT below.
++    #[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+     if let Ok(Some(shaper)) = app.session.color.gpu_canvas_matrix_shaper_for(doc, display) {
+         gpu.set_display_matrix_shaper(key, output, &shaper);
+         gpu.cache_display_lut_signature(key, output, sig, 3);
+diff --git a/crates/ui-egui/src/canvas/gles_canvas.rs b/crates/ui-egui/src/canvas/gles_canvas.rs
+new file mode 100644
+index 0000000..3331716
+--- /dev/null
++++ b/crates/ui-egui/src/canvas/gles_canvas.rs
+@@ -0,0 +1,549 @@
++//! PhotoCraft RT: the document canvas on OpenGL ES 2.0, compiled as `gpu_canvas` on 32-bit Arm (and in the x86 test
++//! build of that path, `--cfg craft_rt_angle`) in place of the wgpu canvas (`gpu_canvas.rs`), which needs Direct3D 12,
++//! Vulkan or OpenGL ES 3.0+. Windows RT tablets have Direct3D 9 / Direct3D 11 feature level 9_x, so ANGLE gives them
++//! OpenGL ES 2.0 only: the Tegras draw through ANGLE's Direct3D 9 renderer, Adreno through Direct3D 11 at 9_3.
++//!
++//! Same API as the wgpu canvas, so the app's refresh, damage and background-redraw logic drives it unchanged. The
++//! pixels come from the CPU compositor, as with the wgpu canvas when its compositor can't take a document; the GPU
++//! keeps them as mipmapped tiles and draws them every frame (crate `craft-rt-gles2`, where the GL calls live: this
++//! crate forbids `unsafe`). Not on ES 2: the matrix/shaper display stage (display.rs uses the LUT instead), the 32-bit
++//! preview, float canvases (RGBA8 only), viewport pages, the GPU compositor and Camera Raw's GPU develop.
++
++use std::collections::HashMap;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::{Arc, Mutex, OnceLock, PoisonError};
++
++use eframe::{egui_glow, glow};
++// The reused modules below speak wgpu types (wgpu is still built here, without any backend).
++use eframe::{egui_wgpu, wgpu};
++
++use crate::render_path::CpuReason;
++
++pub use photocraft_gpu::{DeviceHealth, Fault};
++
++#[path = "gpu_canvas/budget.rs"]
++mod budget;
++#[path = "gpu_canvas/perf.rs"]
++mod perf;
++#[path = "gpu_canvas/setup.rs"]
++mod setup;
++#[path = "gpu_canvas/texels.rs"]
++mod texels;
++
++/// What `budget.rs` needs of upstream's `doc_textures`.
++mod doc_textures {
++    pub(super) fn mip_count(w: u32, h: u32) -> u32 {
++        32 - w.max(h).max(1).leading_zeros()
++    }
++}
++
++pub use budget::{
++    COMPOSITOR_BUILDING, DEFER_PX, MIN_GPU_BUDGET, OVER_BUDGET, OVER_CANVAS_BUDGET, REFRESH_DEFERRED, REFRESH_OVER_BUDGET, canvas_budget, canvas_texture_bytes,
++    memory_budget, physical_memory, video_memory, vram_share,
++};
++pub use perf::{GpuInfo, Perf, backend_name, now_ms};
++pub use setup::{Refresh, device_descriptor, device_limits, display_texels, timing_features, use_adapter_limits, use_adapter_limits_with, wgpu_setup};
++use setup::texture_buffer;
++pub use texels::{LayerFit, premultiply_rgba8, premultiply_rgba16f};
++use texels::{texel_bytes, texels, texels_into};
++
++/// Default tile side (the device's maximum texture side caps it).
++pub const DEFAULT_TILE: u32 = 8192;
++pub const F16_BUDGET_PX: u64 = 100_000_000;
++/// Largest viewport page side (pages aren't used on ES 2; kept for the API).
++pub const MAX_PAGE_SIDE: u32 = 1024;
++const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
++#[allow(dead_code)] // texels.rs names it
++const FORMAT_HIGH: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
++/// Why the CPU compositor makes the pixels (Help > System Info, the status bar's render path).
++const ES2_COMPOSITE: &str = "OpenGL ES 2.0 canvas: the CPU composites, the GPU shows the image";
++
++/// Whether this view can use the GPU canvas (flip and non-square pixels are CPU blits, as upstream).
++pub fn gpu_view_ok(flip: bool, _rotation: f32, aspect: f32) -> bool {
++    !flip && (aspect - 1.0).abs() < 1e-6
++}
++
++/// Parameters for drawing one document view (upstream's, unchanged). Positions are in egui points.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct ViewParams {
++    pub doc: u64,
++    pub doc_size: [u32; 2],
++    pub zoom: f32,
++    pub center: [f32; 2],
++    pub rotation: f32,
++    pub shadow: bool,
++    pub pixel_grid: bool,
++    pub view_key: u64,
++    pub display: u8,
++    pub output: u32,
++    pub hdr: Option<[f32; 2]>,
++    pub offset: [f32; 2],
++}
++
++/// Canvas colours from Preferences > Transparency & Gamut (upstream's).
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct CanvasStyle {
++    pub checker_square: f32,
++    pub checker_light: [f32; 3],
++    pub checker_dark: [f32; 3],
++    pub gamut_color: [f32; 3],
++    pub gamut_opacity: f32,
++}
++
++impl Default for CanvasStyle {
++    fn default() -> Self {
++        Self { checker_square: 8.0, checker_light: [1.0; 3], checker_dark: [0.8; 3], gamut_color: [0.5; 3], gamut_opacity: 1.0 }
++    }
++}
++
++/// One page to store (upstream's type; ES 2 refuses pages, so the app draws such documents on the CPU canvas).
++pub struct PageUpload<'a> {
++    pub key: u64,
++    pub page: u64,
++    pub size: [u32; 2],
++    pub depth: photocraft_doc::SampleType,
++    pub factor: u32,
++    pub core: photocraft_geom::Rect,
++    pub buf: &'a photocraft_compose::Buffer,
++}
++
++/// The canvas the paint callback draws from (one per app: one GL context).
++static CANVAS: OnceLock<craft_rt_gles2::Canvas> = OnceLock::new();
++
++fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
++    m.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++/// Uploads documents to the GPU and paints them (OpenGL ES 2.0). Cheap to clone.
++#[derive(Clone)]
++pub struct GpuCanvas {
++    gl: Option<craft_rt_gles2::Canvas>,
++    tile: u32,
++    npot: bool,
++    max_side: u32,
++    health: DeviceHealth,
++    canvas_budget: Arc<AtomicU64>,
++    memory_budget: Arc<Mutex<Option<u64>>>,
++    signatures: Arc<Mutex<HashMap<(u64, u32), (u64, u8)>>>,
++    info: wgpu::AdapterInfo,
++}
++
++impl GpuCanvas {
++    /// The wgpu constructors: wgpu has no backend on these targets, so they are never reached with a device; a canvas
++    /// made by them is faulted and the app keeps the CPU canvas.
++    pub fn new(rs: &egui_wgpu::RenderState) -> Self {
++        Self::with_tile(rs, None)
++    }
++
++    pub fn with_tile(_rs: &egui_wgpu::RenderState, _tile: Option<u32>) -> Self {
++        let health = DeviceHealth::new();
++        health.mark(Fault::Lost("no wgpu backend on Windows RT; the OpenGL ES 2.0 canvas is made by with_gl".into()));
++        Self {
++            gl: None,
++            tile: 1024,
++            npot: false,
++            max_side: 1024,
++            health,
++            canvas_budget: Arc::new(AtomicU64::new(0)),
++            memory_budget: Arc::default(),
++            signatures: Arc::default(),
++            info: adapter_info("none".into(), String::new()),
++        }
++    }
++
++    /// PhotoCraft RT: the canvas on eframe's glow renderer (OpenGL ES 2.0 on ANGLE). Call with the context current
++    /// (the app creator).
++    pub fn with_gl(gl: Arc<glow::Context>, tile: Option<u32>) -> Self {
++        let canvas = CANVAS.get_or_init(|| craft_rt_gles2::Canvas::new(&gl)).clone();
++        let caps = canvas.caps().clone();
++        // Without NPOT textures, mipmapped tiles must be powers of two: smaller tiles waste less at the edges.
++        let pref = std::env::var("PHOTOCRAFT_GPU_TILE").ok().and_then(|v| v.parse::<u32>().ok()).or(tile).unwrap_or(DEFAULT_TILE);
++        let tile = if caps.npot { pref.clamp(256, caps.max_texture) } else { pref.clamp(256, caps.max_texture.min(1024)).next_power_of_two().min(caps.max_texture) };
++        let budget = canvas_budget(physical_memory(), None);
++        log::info!(
++            "gpu canvas (OpenGL ES 2.0): {}, {}, max texture {}, tile {tile}, npot {}, budget {} MB",
++            caps.renderer,
++            caps.version,
++            caps.max_texture,
++            caps.npot,
++            budget >> 20
++        );
++        Self {
++            gl: Some(canvas),
++            tile,
++            npot: caps.npot,
++            max_side: caps.max_texture,
++            health: DeviceHealth::new(),
++            canvas_budget: Arc::new(AtomicU64::new(budget)),
++            memory_budget: Arc::default(),
++            signatures: Arc::default(),
++            info: adapter_info(caps.renderer, caps.version),
++        }
++    }
++
++    pub fn start_compositor(&self, _ctx: &egui::Context) {}
++
++    pub fn compositor_memo_key(&self, compiler: &str) -> crate::gpu_memo::MemoKey {
++        crate::gpu_memo::MemoKey {
++            app_version: env!("CARGO_PKG_VERSION").into(),
++            shader_fingerprint: photocraft_gpu::shader_fingerprint(),
++            adapter_name: self.info.name.clone(),
++            vendor: self.info.vendor,
++            device: self.info.device,
++            driver: self.info.driver.clone(),
++            driver_info: self.info.driver_info.clone(),
++            backend: format!("{:?}", self.info.backend),
++            shader_compiler: compiler.into(),
++        }
++    }
++
++    pub fn remember_compositor_failure(&self, _error: &str) {}
++
++    pub fn take_compositor_completion(&self) -> Option<Result<(), (String, bool)>> {
++        None
++    }
++
++    pub fn health(&self) -> &DeviceHealth {
++        &self.health
++    }
++
++    /// No GPU develop on ES 2: Camera Raw develops on the CPU.
++    pub(crate) fn camera_raw(&self) -> Option<crate::camera_raw_gpu::CameraRawGpu> {
++        None
++    }
++
++    pub fn fault(&self) -> Option<Fault> {
++        self.health.fault()
++    }
++
++    pub fn release(&self) {
++        if let Some(c) = &self.gl {
++            c.release();
++        }
++        lock(&self.signatures).clear();
++    }
++
++    pub fn adapter_info(&self) -> wgpu::AdapterInfo {
++        self.info.clone()
++    }
++
++    pub fn video_memory(&self) -> Option<u64> {
++        None
++    }
++
++    pub fn max_texture_side(&self) -> usize {
++        self.max_side as usize
++    }
++
++    /// RGBA8 only on ES 2 (no float textures on the Tegras).
++    pub fn format_for(&self, _depth: photocraft_doc::SampleType, _size: [u32; 2]) -> wgpu::TextureFormat {
++        FORMAT
++    }
++
++    pub fn texture_info(&self, key: u64) -> Option<(wgpu::TextureFormat, u64)> {
++        self.gl.as_ref()?.doc_bytes(key).map(|b| (FORMAT, b))
++    }
++
++    pub fn set_memory_budget(&self, bytes: u64) {
++        *lock(&self.memory_budget) = Some(bytes);
++    }
++
++    pub fn memory_budget(&self) -> Option<u64> {
++        *lock(&self.memory_budget)
++    }
++
++    pub fn set_canvas_budget(&self, bytes: u64) {
++        self.canvas_budget.store(bytes, Ordering::Relaxed);
++    }
++
++    pub fn fits_canvas(&self, doc: &photocraft_doc::Document) -> bool {
++        self.canvas_fit(doc).is_some_and(|(bytes, budget)| bytes <= budget)
++    }
++
++    pub fn canvas_bytes(&self, doc: &photocraft_doc::Document) -> u64 {
++        craft_rt_gles2::texture_bytes([doc.size.width, doc.size.height], self.tile, self.npot)
++    }
++
++    /// The bytes `doc`'s textures would take and the budget (each shown document may use the whole budget: one
++    /// document at a time is the tablet case).
++    pub fn canvas_fit(&self, doc: &photocraft_doc::Document) -> Option<(u64, u64)> {
++        self.gl.as_ref()?;
++        Some((self.canvas_bytes(doc), self.canvas_budget.load(Ordering::Relaxed)))
++    }
++
++    pub fn show_documents(&self, _shown: &[(u64, u64)]) {}
++
++    pub fn set_composite_cache_budget(&self, _bytes: u64) {}
++
++    pub fn set_focus(&self, _focus: Option<photocraft_geom::Rect>) {}
++
++    pub fn take_gpu_timing(&self) -> Option<photocraft_gpu::GpuTiming> {
++        None
++    }
++
++    pub fn compositor_bytes(&self) -> Option<(u64, usize)> {
++        None
++    }
++
++    pub fn measure_fit(&self, _doc: &photocraft_doc::Document) -> Option<LayerFit> {
++        None
++    }
++
++    pub fn layer_fit(&self) -> Option<LayerFit> {
++        None
++    }
++
++    pub fn set_style(&self, style: CanvasStyle) {
++        if let Some(c) = &self.gl {
++            c.set_style(craft_rt_gles2::Style {
++                checker_square: style.checker_square,
++                checker_light: style.checker_light,
++                checker_dark: style.checker_dark,
++                gamut_color: style.gamut_color,
++                gamut_opacity: style.gamut_opacity,
++            });
++        }
++    }
++
++    pub fn has(&self, doc: u64, size: [u32; 2]) -> bool {
++        self.gl.as_ref().is_some_and(|c| c.has(doc, size))
++    }
++
++    /// No GPU compositor on ES 2.
++    pub fn supports(&self, _doc: &photocraft_doc::Document) -> bool {
++        false
++    }
++
++    pub fn upload_full(&self, doc: u64, size: [u32; 2], rgba: &[u8]) {
++        if size[0] == 0 || size[1] == 0 || rgba.len() as u64 != size[0] as u64 * size[1] as u64 * 4 || !self.health.is_ok() {
++            return;
++        }
++        let Some(c) = &self.gl else { return };
++        c.ensure_doc(doc, size, self.tile);
++        c.upload_rect(doc, [0, 0], size, rgba);
++    }
++
++    /// Queue `texels` (premultiplied RGBA8, `size[0] * size[1]`) for `origin..origin+size` of document `doc`.
++    pub fn upload_rect(&self, doc: u64, origin: [u32; 2], size: [u32; 2], texels: &[u8]) -> bool {
++        if !self.health.is_ok() {
++            return false;
++        }
++        if size[0] == 0 || size[1] == 0 {
++            return self.gl.as_ref().is_some_and(|c| c.doc_bytes(doc).is_some());
++        }
++        self.gl.as_ref().is_some_and(|c| c.upload_rect(doc, origin, size, texels))
++    }
++
++    pub fn upload_buffer_full(&self, doc: u64, buf: &photocraft_compose::Buffer, _depth: photocraft_doc::SampleType) {
++        let size = [buf.rect.width(), buf.rect.height()];
++        self.upload_full(doc, size, &texels(FORMAT, &buf.px));
++    }
++
++    pub fn upload_buffer_rect(&self, doc: u64, buf: &photocraft_compose::Buffer) -> bool {
++        let r = buf.rect;
++        if r.x0 < 0 || r.y0 < 0 {
++            return false;
++        }
++        self.upload_rect(doc, [r.x0 as u32, r.y0 as u32], [r.width(), r.height()], &texels(FORMAT, &buf.px))
++    }
++
++    /// No GPU compositor on ES 2: the caller uses the CPU compositor.
++    pub fn composite(&self, _doc: &photocraft_doc::Document, _region: photocraft_geom::Rect, _encode_srgb: bool) -> Result<photocraft_gpu::Stats, photocraft_gpu::Unsupported> {
++        Err(photocraft_gpu::Unsupported(ES2_COMPOSITE.into()))
++    }
++
++    pub fn refresh(&self, key: u64, doc: &photocraft_doc::Document, damage: Option<photocraft_geom::Rect>, display: Option<&photocraft_engine::display_color::CanvasDisplay>) -> Refresh {
++        self.refresh_with(key, doc, damage, display, false)
++    }
++
++    /// Upstream's refresh minus the GPU compositor: the CPU compositor draws `damage` (or everything) into the tiles.
++    pub fn refresh_with(
++        &self,
++        key: u64,
++        doc: &photocraft_doc::Document,
++        damage: Option<photocraft_geom::Rect>,
++        display: Option<&photocraft_engine::display_color::CanvasDisplay>,
++        defer: bool,
++    ) -> Refresh {
++        if let Some(f) = self.fault() {
++            return Refresh { kind: "lost", fallback: Some(CpuReason::from_fault(&f)), ..Default::default() };
++        }
++        if !self.fits_canvas(doc) {
++            if let Some(c) = &self.gl {
++                c.remove_doc(key);
++            }
++            let (bytes, budget) = self.canvas_fit(doc).unwrap_or_default();
++            return Refresh { kind: REFRESH_OVER_BUDGET, fallback: Some(CpuReason::CanvasTooLarge { bytes, budget }), ..Default::default() };
++        }
++        let bounds = doc.bounds();
++        let size = [doc.size.width, doc.size.height];
++        let damage = damage.filter(|_| self.has(key, size)).map(|r| r.intersect(&bounds));
++        // No CPU fallback to report: the GPU shows the picture (the CPU compositor making its pixels is this canvas's
++        // normal way, said once at startup), so the status bar's "CPU Rendering" stays for the real CPU canvas.
++        let mut out = Refresh::default();
++        if damage.is_some_and(|r| r.is_empty()) {
++            out.kind = "rect";
++            return out;
++        }
++        let region = damage.unwrap_or(bounds);
++        let t0 = now_ms();
++        let px = region.width() as u64 * region.height() as u64;
++        if defer && px >= DEFER_PX && self.prepare_texture(key, doc).is_some() {
++            out.kind = REFRESH_DEFERRED;
++            out.px = px;
++            return out;
++        }
++        if let Some(r) = damage {
++            let buf = photocraft_compose::render(doc, r);
++            let t1 = now_ms();
++            if self.upload_buffer_rect(key, &texture_buffer(display, &buf)) {
++                out.kind = "rect";
++                out.px = r.width() as u64 * r.height() as u64;
++                out.composite_ms = t1 - t0;
++                out.upload_ms = now_ms() - t1;
++                return out;
++            }
++        }
++        self.upload_composite(key, doc, display);
++        out.kind = "full";
++        out.px = bounds.width() as u64 * bounds.height() as u64;
++        out.composite_ms = now_ms() - t0;
++        out
++    }
++
++    /// The whole of `doc` by the CPU compositor, band by band, into document `key`'s tiles.
++    pub fn upload_composite(&self, key: u64, doc: &photocraft_doc::Document, display: Option<&photocraft_engine::display_color::CanvasDisplay>) {
++        let size = [doc.size.width, doc.size.height];
++        if self.prepare_texture(key, doc).is_none() {
++            return;
++        }
++        let mut rgba = Vec::new();
++        let _ = photocraft_compose::render_bands(doc, doc.bounds(), 0, |band| -> Result<(), ()> {
++            if !self.health.is_ok() {
++                return Err(());
++            }
++            texels_into(FORMAT, &texture_buffer(display, &band).px, &mut rgba);
++            if self.upload_rect(key, [0, band.rect.y0 as u32], [size[0], band.rect.height()], &rgba) { Ok(()) } else { Err(()) }
++        });
++    }
++
++    pub fn prepare_texture(&self, key: u64, doc: &photocraft_doc::Document) -> Option<wgpu::TextureFormat> {
++        let size = [doc.size.width, doc.size.height];
++        if size[0] == 0 || size[1] == 0 || !self.health.is_ok() {
++            return None;
++        }
++        self.gl.as_ref()?.ensure_doc(key, size, self.tile);
++        Some(FORMAT)
++    }
++
++    pub fn retain(&self, live: &[u64]) {
++        if let Some(c) = &self.gl {
++            c.retain(live);
++        }
++        lock(&self.signatures).retain(|k, _| live.contains(&k.0));
++    }
++
++    pub(crate) fn display_lut_signature(&self, doc: u64, output: u32) -> Option<(u64, u8)> {
++        lock(&self.signatures).get(&(doc, output)).copied()
++    }
++
++    pub(crate) fn cache_display_lut_signature(&self, doc: u64, output: u32, signature: u64, mode: u8) {
++        lock(&self.signatures).insert((doc, output), (signature, mode));
++    }
++
++    /// The display LUT of `doc` on `output`: `size`³ RGBA8 texels, red fastest (a 2D atlas on the GPU).
++    pub fn set_display_lut(&self, doc: u64, output: u32, size: u32, rgba: Option<&[u8]>) {
++        lock(&self.signatures).remove(&(doc, output));
++        if let Some(c) = &self.gl
++            && !c.set_lut((doc, output), size, rgba)
++        {
++            log::warn!("set_display_lut: {} bytes for a {size}^3 LUT; ignored", rgba.map_or(0, <[u8]>::len));
++        }
++    }
++
++    /// The matrix/shaper stage needs integer curve lookups ES 2 doesn't have; display.rs builds the LUT here instead,
++    /// so this only forgets an older transform.
++    pub fn set_display_matrix_shaper(&self, doc: u64, output: u32, _shaper: &photocraft_cms::GpuMatrixShaper) {
++        self.set_display_lut(doc, output, 0, None);
++    }
++
++    #[cfg(not(target_arch = "wasm32"))]
++    pub fn read_texels(&self, _key: u64) -> Option<(wgpu::TextureFormat, [u32; 2], Vec<[f32; 4]>)> {
++        None
++    }
++
++    // --- viewport pages: not on ES 2 (documents over the canvas budget use the CPU canvas) -------------------
++
++    pub fn page_texture_bytes(&self, _depth: photocraft_doc::SampleType, _size: [u32; 2], w: u32, h: u32) -> u64 {
++        w as u64 * h as u64 * texel_bytes(FORMAT)
++    }
++
++    pub fn update_page(&self, _key: u64, _page: u64, _buf: &photocraft_compose::Buffer) -> bool {
++        false
++    }
++
++    pub fn upload_page(&self, _p: PageUpload<'_>) -> bool {
++        false
++    }
++
++    pub fn retain_pages(&self, _key: u64, _live: &[u64]) {}
++
++    pub fn release_texture_set(&self, key: u64) {
++        if let Some(c) = &self.gl {
++            c.remove_doc(key);
++        }
++    }
++
++    pub fn pages(&self, _key: u64) -> (Vec<u64>, u64) {
++        (Vec::new(), 0)
++    }
++
++    pub fn canvas_budget(&self) -> u64 {
++        self.canvas_budget.load(Ordering::Relaxed)
++    }
++
++    /// Add the paint callback drawing `params` into `rect`.
++    pub fn paint(painter: &egui::Painter, rect: egui::Rect, params: ViewParams) {
++        let Some(canvas) = CANVAS.get().cloned() else { return };
++        let cb = egui_glow::CallbackFn::new(move |info, p| {
++            let clip = info.clip_rect_in_pixels();
++            let ppp = info.pixels_per_point;
++            let grid = if params.pixel_grid && crate::pixel_grid::shows_at(params.zoom * ppp) { crate::pixel_grid::STRENGTH } else { 0.0 };
++            let view = craft_rt_gles2::View {
++                doc: params.doc,
++                doc_size: params.doc_size,
++                screen_px: info.screen_size_px,
++                pixels_per_point: ppp,
++                rect_center: [rect.center().x, rect.center().y],
++                clip_px: [clip.left_px, clip.top_px, clip.width_px, clip.height_px],
++                zoom: params.zoom,
++                center: params.center,
++                rotation: params.rotation,
++                shadow: params.shadow,
++                grid,
++                lut: (params.display == 1 || params.display == 2).then_some((params.doc, params.output)),
++                gamut_warning: params.display == 2,
++                offset: params.offset,
++            };
++            canvas.draw(p.gl(), &view);
++        });
++        painter.add(egui::PaintCallback { rect, callback: Arc::new(cb) });
++    }
++}
++
++fn adapter_info(renderer: String, version: String) -> wgpu::AdapterInfo {
++    wgpu::AdapterInfo {
++        name: renderer,
++        vendor: 0,
++        device: 0,
++        device_type: wgpu::DeviceType::IntegratedGpu,
++        device_pci_bus_id: String::new(),
++        driver: "OpenGL ES 2.0 (ANGLE)".into(),
++        driver_info: version,
++        backend: wgpu::Backend::Gl,
++        subgroup_min_size: 0,
++        subgroup_max_size: 0,
++        transient_saves_memory: None,
++        limit_bucket: None,
++    }
++}
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 91faeb7..9c2c8c4 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -25,6 +25,12 @@ mod display;
+ mod drag;
+ mod filter_preview;
+ mod gesture;
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
++pub mod gpu_canvas;
++// PhotoCraft RT: Windows RT GPUs (Direct3D 9 / 11 at feature level 9_x) give ANGLE OpenGL ES 2.0 only, below wgpu's
++// minimum: the same canvas API drawn with eframe's glow renderer (canvas/gles_canvas.rs).
++#[cfg(any(target_arch = "arm", craft_rt_angle))]
++#[path = "canvas/gles_canvas.rs"]
+ pub mod gpu_canvas;
+ pub mod guide_select;
+ pub mod layer_pick_ui;
+diff --git a/crates/ui-egui/src/panels/title_bar.rs b/crates/ui-egui/src/panels/title_bar.rs
+index 961d65d..4c7faf0 100644
+--- a/crates/ui-egui/src/panels/title_bar.rs
++++ b/crates/ui-egui/src/panels/title_bar.rs
+@@ -172,7 +172,7 @@ pub fn window_title(app: &PhotocraftApp) -> String {
+     if !app.session.prefs().interface.show_file_name_in_title {
+         return format!("{}PhotoCraft", if app.session.active().is_some_and(|d| d.is_dirty()) { "*" } else { "" });
+     }
+-    app.session.active().map(|d| format!("{}{} \u{2014} PhotoCraft RT", if d.is_dirty() { "*" } else { "" }, d.doc.name)).unwrap_or_else(|| "PhotoCraft".into())
++    app.session.active().map(|d| format!("{}{} \u{2014} PhotoCraft RT", if d.is_dirty() { "*" } else { "" }, d.doc.name)).unwrap_or_else(|| "PhotoCraft RT".into())
+ }
+ 
+ /// Keep the OS window title (and the taskbar / Alt-Tab entry) on the active file. Sends

@@ -63,6 +63,13 @@ APPS = {
     'filmcraft': dict(name='FilmCraft RT', data='FilmCraft RT', exe='filmcraft.exe',
                       programs=['filmcraft.exe', 'filmcraft-cli.exe'], repo=os.path.join(ROOT, 'src', 'filmcraft'),
                       docs=['LICENSE-APACHE', 'LICENSE-MIT', 'NOTICE', 'ATTRIBUTION.md', 'assets/app-icon/LICENSE.txt']),
+    # EffectCraft: no portable file in its packaging (upstream's portable marker is the user's choice): settings,
+    # logs and crash recovery in %APPDATA%\EffectCraft RT, the disk cache in %LOCALAPPDATA%\EffectCraft RT
+    'effectcraft': dict(name='EffectCraft RT', data='EffectCraft RT', exe='effectcraft.exe',
+                        programs=['effectcraft.exe', 'effectcraft-cli.exe'], repo=os.path.join(ROOT, 'src', 'effectcraft'),
+                        docs=['LICENSE-APACHE', 'LICENSE-MIT', 'NOTICE', 'ATTRIBUTION.md', 'assets/app-icon/LICENSE.txt',
+                              'assets/fonts/OFL-Inter.txt', 'assets/fonts/OFL-JetBrainsMono.txt',
+                              'assets/fonts/OFL-NotoSansSymbols2.txt', 'assets/fonts/OFL-NotoSerif.txt']),
 }
 ANGLE = ['libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll']
 

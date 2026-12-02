@@ -27,6 +27,8 @@ APPS = {'pdfcraft': ('PdfCraft RT', ['pdfcraft.exe', 'pdfcraft-cli.exe'], 'PdfCr
         'figcraft': ('FigCraft RT', ['figcraft.exe', 'figcraft-cli.exe'], 'FigCraftRT.Design',
                      ['.figcraft', '.svg', '.sketch', '.png', '.jpg', '.jpeg']),
         'filmcraft': ('FilmCraft RT', ['filmcraft.exe', 'filmcraft-cli.exe'], 'FilmCraftRT.Project', ['.fcproj', '.filmcraft']),
+        'effectcraft': ('EffectCraft RT', ['effectcraft.exe', 'effectcraft-cli.exe'], 'EffectCraftRT.Project',
+                        ['.ecproj', '.ecprojx']),
         'photocraft': ('PhotoCraft RT', ['photocraft.exe', 'photocraft-cli.exe'], 'PhotoCraftRT.Image',
                        ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.psd'])}
 NAME, EXES, PROGID, EXTS = APPS[sys.argv[1]]

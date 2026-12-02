@@ -4,8 +4,8 @@
 the first arm32 build of filmcraft, the video editor by the artcraft team, for windows rt 8.1 and windows 10 arm32.
 it draws with opengl es through angle, like pdfcraft rt, and has the neon ports. video is decoded, composited and
 exported by the cpu here (upstream composites on the gpu with wgpu, which the tablets can't run), so keep the first
-tries small: short clips, 720p or less. speech to text and the ai voices are not in this build. it isn't tuned yet
-(no thinlto, no pgo): this kit is only to see that it starts and works.
+tries small: short clips, 720p or less. speech to text and the ai voices are not in this build. this is the thinlto
+build that gets released (no pgo): if it works for you, it goes out as it is.
 
 filmcraft has no portable mode here: its settings, autosave copies and logs go to %APPDATA%\@DATA@. delete that
 folder to reset it.

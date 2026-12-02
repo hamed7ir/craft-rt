@@ -6,7 +6,7 @@
 #     read with option_env!, so a build without it keeps upstream's rules): `pdfcraft-rt-0.23.0` for PdfCraft RT;
 #   - 100 releases per check instead of 30, so a quiet app's newest release is still among them.
 # Two forms of release.rs are handled: newer revisions with `fn tag_version` (8fa4db6, 93dac78, 33be356, b2d2a1e,
-# d00725a, a4db799), older ones that call `version::parse` on the tag (6e03f65).
+# d00725a, a4db799, e2dc681), older ones that call `version::parse` on the tag (6e03f65).
 #   python -I make-update-patches.py <cargo git checkouts dir> <out patches dir> <rev7> [<rev7> ...]
 # writes <out>\craft-update-<rev7>.patch (paths from the checkout's root, as build.py's GIT_PATCHES apply them).
 import difflib, glob, os, sys

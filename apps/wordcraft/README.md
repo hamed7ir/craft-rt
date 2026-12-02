@@ -1,7 +1,7 @@
 # wordcraft rt
 
 wordcraft rt 0.19.1 is an unofficial arm32 build of [WordCraft](https://github.com/storytold/wordcraft) 0.19.1 by the artcraft team, for windows rt 8.1 and windows 10
-arm32. state: testing.
+arm32. state: released.
 
 ## what changes
 
@@ -29,7 +29,7 @@ from upstream's release tag `v0.19.1`:
 
 ```
 python -I rt/edits/wordcraft-rt.py <the app's source>
-python -I rt/build/build.py wordcraft arm32
+python -I rt/build/build.py wordcraft arm32 --variant thin
 ```
 
 the setup and the kits: `rt/RECIPE.md`.

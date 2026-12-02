@@ -25,7 +25,8 @@ edit('crates/ui-egui/src/widgets.rs', [
         ("bytes://artcraft-logo.svg", include_bytes!("../../../docs/brand/artcraft-logo.svg"))
     };
     ui.add(egui::Image::from_bytes(uri, bytes).max_height(height).alt_text("ArtCraft"))
-}''', '''pub fn artcraft_logo(ui: &mut egui::Ui, height: f32) -> Response {
+}''', '''#[allow(dead_code)]
+pub fn artcraft_logo(ui: &mut egui::Ui, height: f32) -> Response {
     // PdfCraft RT: the ArtCraft wordmark is not ours to show (docs/brand/LICENSE-brand.txt).
     let _ = height;
     ui.allocate_response(vec2(0.0, 0.0), egui::Sense::hover())

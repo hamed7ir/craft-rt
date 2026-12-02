@@ -1,0 +1,108 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Craft RT</title>
+<!-- Craft RT poster: 7-Zip RT's poster layout and purple (1920x866 CSS, rendered at 1.5x = 2880x1299).
+     Screenshots: the x86 test builds, which draw like the arm32 ones (rt/tools/poster-shots.py and the apps' checks).
+     Icons: each app's own icon (assets/app-icon, MIT OR Apache-2.0). Render: rt/branding/make-poster.py -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 866px; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif; color: #fff;
+    background:
+      radial-gradient(ellipse 720px 420px at 12% 92%, rgba(200, 80, 255, .45), transparent 70%),
+      radial-gradient(ellipse 640px 380px at 88% 18%, rgba(150, 60, 255, .42), transparent 70%),
+      radial-gradient(ellipse 900px 520px at 55% 60%, rgba(110, 30, 190, .55), transparent 75%),
+      linear-gradient(160deg, #12051f 0%, #2a0b52 45%, #4a1388 75%, #1d0840 100%);
+  }
+  .head { display: flex; align-items: center; justify-content: center; gap: 22px; padding-top: 30px; }
+  .stack { position: relative; width: 132px; height: 84px; }
+  .stack img { position: absolute; width: 72px; height: 72px; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .5)); }
+  .head h1 { font-size: 58px; font-weight: 600; letter-spacing: .5px; }
+  .sub { text-align: center; font-size: 21px; color: #e3cfff; margin-top: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(5, 340px); gap: 24px; justify-content: center; margin-top: 26px; }
+  .frame {
+    position: relative; height: 196px; border-radius: 12px; overflow: hidden; border: 2px solid rgba(255, 255, 255, .85);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .45); background: #1a0b33;
+  }
+  .frame img { width: 100%; height: 100%; object-fit: cover; object-position: left top; display: block; }
+  .frame img.crop { position: absolute; height: auto; max-width: none; object-fit: fill; }   /* a part of the shot, larger */
+  .cap { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 19.5px; font-weight: 500; }
+  .cap::before { content: ""; width: 5px; height: 24px; border-radius: 3px; background: #c76bff; flex: none; }
+  .apps { display: grid; grid-template-columns: repeat(7, 240px); gap: 14px 16px; justify-content: center; margin-top: 30px; }
+  .app { display: flex; align-items: center; gap: 13px; height: 82px; padding: 0 14px; border-radius: 12px;
+         background: rgba(30, 10, 60, .55); border: 1px solid rgba(199, 107, 255, .45); box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+  .app img { width: 52px; height: 52px; flex: none; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .45)); }
+  .app b { display: block; font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .app span { display: block; font-size: 13.5px; color: #dcc6ff; margin-top: 1px; white-space: nowrap; }
+  .app.info { background: rgba(199, 107, 255, .16); justify-content: center; text-align: center; }
+  .app.info b { font-size: 17px; } .app.info span { font-size: 13.5px; }
+  .panels { display: grid; grid-template-columns: repeat(4, 435px); gap: 18px; justify-content: center; margin-top: 26px; }
+  .panel { height: 140px; padding: 14px 20px; border-radius: 12px; border: 2px solid rgba(255, 255, 255, .85);
+           box-shadow: 0 10px 28px rgba(0, 0, 0, .45); background: linear-gradient(160deg, #2a1150, #170a30); }
+  .label { font-size: 13px; color: #c9a6f5; letter-spacing: .4px; text-transform: uppercase; }
+  .stats { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { padding: 5px 12px; border-radius: 10px; background: rgba(199, 107, 255, .14); border: 1px solid rgba(199, 107, 255, .45); }
+  .stat b { display: block; font-size: 21px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+  .stat span { font-size: 13px; color: #dcc6ff; }
+  .note { margin-top: 8px; font-size: 14.5px; color: #e0ccff; line-height: 1.35; }
+  .chips { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 7px; }
+  .chips span { padding: 5px 10px; border-radius: 16px; background: rgba(199, 107, 255, .16); border: 1px solid rgba(199, 107, 255, .5); font-size: 13.5px; }
+  .big { margin-top: 8px; font-size: 22px; font-weight: 700; white-space: nowrap; }
+  .foot { text-align: center; margin-top: 26px; font-size: 19px; color: #e3cfff; }
+  .foot b { color: #fff; font-weight: 600; } .dot { color: #c76bff; margin: 0 12px; }
+</style></head>
+<body>
+  <div class="head">
+    <div class="stack"><img src="icons/photocraft.png" style="left: 0; top: 6px"><img src="icons/filmcraft.png" style="left: 30px; top: 0"><img src="icons/pdfcraft.png" style="left: 60px; top: 6px"></div>
+    <h1>Craft RT</h1>
+  </div>
+  <div class="sub">13 Craft apps for Surface RT and Surface 2 on Windows RT 8.1 and Windows 10 ARM32</div>
+  <div class="grid">
+    <div><div class="frame"><img class="crop" src="shots/effectcraft.jpg" style="width: 760px; left: -150px; top: -20px" alt=""></div><div class="cap">EffectCraft RT: motion graphics</div></div>
+    <div><div class="frame"><img class="crop" src="shots/filmcraft.jpg" style="width: 640px; left: -145px; top: -14px" alt=""></div><div class="cap">FilmCraft RT: video editing</div></div>
+    <div><div class="frame"><img class="crop" src="shots/vectorcraft.jpg" style="width: 470px; left: -18px; top: -24px" alt=""></div><div class="cap">VectorCraft RT: vector drawing</div></div>
+    <div><div class="frame"><img class="crop" src="shots/lightcraft.jpg" style="width: 470px; left: -50px; top: -8px" alt=""></div><div class="cap">LightCraft RT: raw photos</div></div>
+    <div><div class="frame"><img class="crop" src="shots/designcraft.jpg" style="width: 560px; left: -110px; top: -40px" alt=""></div><div class="cap">DesignCraft RT: page layout</div></div>
+  </div>
+  <div class="apps">
+    <div class="app"><img src="icons/pdfcraft.png"><div><b>PdfCraft RT</b><span>0.22.0 &middot; PDF workbench</span></div></div>
+    <div class="app"><img src="icons/photocraft.png"><div><b>PhotoCraft RT</b><span>0.23.1 &middot; image editor</span></div></div>
+    <div class="app"><img src="icons/gridcraft.png"><div><b>GridCraft RT</b><span>0.20.0 &middot; spreadsheets</span></div></div>
+    <div class="app"><img src="icons/wordcraft.png"><div><b>WordCraft RT</b><span>0.19.1 &middot; documents</span></div></div>
+    <div class="app"><img src="icons/deckcraft.png"><div><b>DeckCraft RT</b><span>0.20.0 &middot; presentations</span></div></div>
+    <div class="app"><img src="icons/vectorcraft.png"><div><b>VectorCraft RT</b><span>0.24.1 &middot; vector drawing</span></div></div>
+    <div class="app"><img src="icons/soundcraft.png"><div><b>SoundCraft RT</b><span>0.21.0 &middot; audio editor</span></div></div>
+    <div class="app"><img src="icons/designcraft.png"><div><b>DesignCraft RT</b><span>0.22.0 &middot; page layout</span></div></div>
+    <div class="app"><img src="icons/cadcraft.png"><div><b>CADCraft RT</b><span>0.21.0 &middot; 2D CAD</span></div></div>
+    <div class="app"><img src="icons/lightcraft.png"><div><b>LightCraft RT</b><span>0.22.0 &middot; raw photos</span></div></div>
+    <div class="app"><img src="icons/figcraft.png"><div><b>FigCraft RT</b><span>0.19.0 &middot; interface design</span></div></div>
+    <div class="app"><img src="icons/filmcraft.png"><div><b>FilmCraft RT</b><span>0.21.0 &middot; video editor</span></div></div>
+    <div class="app"><img src="icons/effectcraft.png"><div><b>EffectCraft RT</b><span>0.26.0 &middot; motion graphics</span></div></div>
+    <div class="app info"><div><b>One Setup per app</b><span>tested on a real Surface 2</span></div></div>
+  </div>
+  <div class="panels">
+    <div class="panel">
+      <div class="label">Built for ARM32</div>
+      <div class="stats">
+        <div class="stat"><b>Thumb-2</b><span>native ARM32 Rust</span></div>
+        <div class="stat"><b>ThinLTO</b><span>llvm-rt 2.4</span></div>
+      </div>
+      <div class="note">NEON ports of the hot code, Cortex-A9 safe.</div>
+    </div>
+    <div class="panel">
+      <div class="label">Draws on the tablet's GPU</div>
+      <div class="big">OpenGL ES on ANGLE</div>
+      <div class="note">Direct3D 9 on the Tegras, Direct3D 11 elsewhere. The heavy work runs on the apps' own CPU paths.</div>
+    </div>
+    <div class="panel">
+      <div class="label">Per-user Setup, no admin</div>
+      <div class="chips"><span>Start menu</span><span>Open with</span><span>Updates in place</span><span>Uninstall entry</span><span>SHA-256 checked</span><span>Own settings</span></div>
+    </div>
+    <div class="panel">
+      <div class="label">One repository</div>
+      <div class="big">13 apps, one place</div>
+      <div class="note">Build scripts, patches and every app's releases. Each app checks there for its own updates.</div>
+    </div>
+  </div>
+  <div class="foot">Unofficial builds of storytold's Craft apps<span class="dot">&#9679;</span>Free and open source<span class="dot">&#9679;</span><b>github.com/hamed7ir/craft-rt</b></div>
+</body></html>

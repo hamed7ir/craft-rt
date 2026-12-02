@@ -1,0 +1,262 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index c76cd08..495e02a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4932,6 +4932,7 @@ dependencies = [
+  "eframe",
+  "egui",
+  "fmv-macos-events",
++ "glutin",
+  "log",
+  "pdfcraft-engine",
+  "pdfcraft-platform",
+diff --git a/apps/pdfcraft/Cargo.toml b/apps/pdfcraft/Cargo.toml
+index 5e4010f..a0e183f 100644
+--- a/apps/pdfcraft/Cargo.toml
++++ b/apps/pdfcraft/Cargo.toml
+@@ -18,7 +18,7 @@ pdfcraft-engine = { workspace = true }
+ pdfcraft-platform = { workspace = true }
+ # wgpu draws; OpenGL (glow) is the fallback when wgpu can't start on an old or unusual GPU or
+ # driver (#461, #435, #392), and can be chosen with PDFCRAFT_RENDERER=gl.
+-eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "wayland", "x11", "persistence", "links", "clipboard"] }
++eframe = { workspace = true, features = ["default_fonts", "glow", "accesskit", "wayland", "x11", "persistence", "links", "clipboard"] }
+ egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
+ serde_json = { workspace = true }
+ # Records from every crate go to standard error and the log file (src/logging.rs).
+@@ -26,6 +26,16 @@ log = { workspace = true }
+ # The log timestamp goes through chrono (no hand-rolled calendar code).
+ chrono = { workspace = true }
+ 
++
++# Craft RT: no wgpu on 32-bit Arm (its Direct3D 12 and Vulkan backends can't run on Windows RT): OpenGL ES
++# through ANGLE only there, and in the x86 test build of that path (`--cfg craft_rt_angle`).
++[target.'cfg(not(any(target_arch = "arm", craft_rt_angle)))'.dependencies]
++eframe = { workspace = true, features = ["wgpu"] }
++
++# Craft RT: picks ANGLE's Direct3D renderer (Craft RT's glutin patch) on 32-bit Arm and in the x86 test build.
++[target.'cfg(any(target_arch = "arm", craft_rt_angle))'.dependencies]
++glutin = { version = "0.32", default-features = false }
++
+ [target.'cfg(target_os = "macos")'.dependencies]
+ # Finder double-click / Open With / Dock drops arrive as Apple events (#73); this small audited
+ # crate registers the handler (Objective-C interop needs unsafe, which our workspace forbids)
+diff --git a/apps/pdfcraft/build.rs b/apps/pdfcraft/build.rs
+index b6892e7..d0e9e64 100644
+--- a/apps/pdfcraft/build.rs
++++ b/apps/pdfcraft/build.rs
+@@ -31,6 +31,11 @@ fn main() {
+         }
+         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+     }
++    // Craft RT: Windows RT 8.1 programs at subsystem 6.02 (32-bit Arm), as 7-Zip RT and MDM RT; this comes
++    // after the build config's /SUBSYSTEM:CONSOLE,6.02 for console programs, so the GUI keeps its subsystem.
++    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm") {
++        println!("cargo:rustc-link-arg-bins=/SUBSYSTEM:WINDOWS,6.02");
++    }
+     let mut res = winresource::WindowsResource::new();
+     res.set_icon("../../assets/app-icon/pdfcraft.ico")
+         .set_icon_with_id("../../assets/app-icon/pdfcraft-document.ico", "2")
+diff --git a/apps/pdfcraft/src/main.rs b/apps/pdfcraft/src/main.rs
+index 784cd68..f9778a0 100644
+--- a/apps/pdfcraft/src/main.rs
++++ b/apps/pdfcraft/src/main.rs
+@@ -36,6 +36,7 @@ use pdfcraft_ui_egui::PdfCraftApp;
+ 
+ #[cfg(target_os = "macos")]
+ mod apple_events;
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ mod compositor_gpu;
+ mod decorations;
+ mod logging;
+@@ -282,7 +283,14 @@ fn main() -> eframe::Result {
+     let apple_events = apple_events::AppleEvents::install();
+     // Set once the app is created, which is after the renderer has started.
+     let started = Rc::new(Cell::new(false));
++    #[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+     let first = if choice == RendererChoice::Gl { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu };
++    // Craft RT: no wgpu on 32-bit Arm, OpenGL ES through ANGLE (glutin patch: Direct3D 9 first there).
++    #[cfg(any(target_arch = "arm", craft_rt_angle))]
++    let first = {
++        let _ = choice;
++        eframe::Renderer::Glow
++    };
+     let result = eframe::run_native(
+         "PdfCraft",
+         native_options(launch.integrated, launch.window_controls.is_some(), first),
+@@ -297,6 +305,7 @@ fn main() -> eframe::Result {
+     match result {
+         // Only a renderer that couldn't start: without a window or display at all, OpenGL can't
+         // help either, and winit's own error says more.
++        #[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+         Err(e @ eframe::Error::Wgpu(_)) if retry_with_gl(choice, started.get()) => {
+             // Old or unusual GPUs and drivers (#461, #435, #392) can't give wgpu a device; OpenGL
+             // usually still works there, so that's better than quitting.
+@@ -313,11 +322,24 @@ fn main() -> eframe::Result {
+                 ),
+             )
+         }
++        // Craft RT: ANGLE's Direct3D 9 renderer didn't start (not a Tegra?): try its Direct3D 11 renderer once,
++        // unless CRAFT_ANGLE picked one by hand.
++        #[cfg(any(target_arch = "arm", craft_rt_angle))]
++        Err(e) if !started.get() && std::env::var_os("CRAFT_ANGLE").is_none() && glutin::api::egl::display::craft_rt_angle() == glutin::api::egl::display::CRAFT_RT_ANGLE_D3D9 => {
++            log::error!("OpenGL ES on ANGLE's Direct3D 9 renderer didn't start: {e}. Trying its Direct3D 11 renderer.");
++            glutin::api::egl::display::craft_rt_set_angle(glutin::api::egl::display::CRAFT_RT_ANGLE_D3D11);
++            eframe::run_native(
++                "PdfCraft",
++                native_options(launch.integrated, launch.window_controls.is_some(), eframe::Renderer::Glow),
++                app_creator(launch, started, instance.as_ref()),
++            )
++        }
+         other => other,
+     }
+ }
+ 
+ /// Which renderer to start with, from `PDFCRAFT_RENDERER`.
++#[cfg_attr(any(target_arch = "arm", craft_rt_angle), allow(dead_code))]
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ enum RendererChoice {
+     /// wgpu, then OpenGL if wgpu can't start (unset, or anything unrecognised).
+@@ -338,6 +360,7 @@ fn renderer_choice(value: Option<&str>) -> RendererChoice {
+ 
+ /// Whether a failed run should be retried with OpenGL: only when wgpu was tried first by choice of
+ /// nobody, and it failed before the app was created (so while starting the renderer, not later).
++#[cfg_attr(any(target_arch = "arm", craft_rt_angle), allow(dead_code))]
+ fn retry_with_gl(choice: RendererChoice, app_started: bool) -> bool {
+     choice == RendererChoice::Auto && !app_started
+ }
+@@ -377,6 +400,7 @@ fn native_options(integrated: bool, app_frame: bool, renderer: eframe::Renderer)
+     // PdfCraft installs its own last-resort system face (`PDFCRAFT_SYSTEM_FONTS`); eframe's
+     // provider would read every installed face, including proprietary ones, into every UI pass.
+     native.system_font_fallback = false;
++    #[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+     if renderer == eframe::Renderer::Wgpu {
+         configure_gpu(&mut native);
+     }
+@@ -511,6 +535,13 @@ fn app_creator<'a>(
+         }
+         // The OCR Verify screen stores its per-language dictionary beside recovery data.
+         app.ocr_verify.dictionary_dir = pdfcraft_ui_egui::default_dictionary_dir();
++        #[cfg(any(target_arch = "arm", craft_rt_angle))]
++        log::info!("renderer: OpenGL ES (glow) on ANGLE, {}", match glutin::api::egl::display::craft_rt_angle() {
++            glutin::api::egl::display::CRAFT_RT_ANGLE_D3D9 => "Direct3D 9",
++            glutin::api::egl::display::CRAFT_RT_ANGLE_D3D11 => "Direct3D 11",
++            _ => "its default renderer",
++        });
++        #[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+         if let Some(state) = &cc.wgpu_render_state {
+             let adapter = state.adapter.get_info();
+             let max_texture_dimension_2d = state.device.limits().max_texture_dimension_2d;
+@@ -559,6 +590,7 @@ fn app_creator<'a>(
+ /// a GPU, which makes everything slower. egui-wgpu only logs it, so the reporter of #519 had to find
+ /// it in pdfcraft.log. The OpenGL fallback isn't covered: glow only reports its renderer through
+ /// `unsafe` calls.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ fn notify_software_renderer(app: &mut PdfCraftApp, device_type: eframe::wgpu::DeviceType) {
+     if device_type == eframe::wgpu::DeviceType::Cpu {
+         app.notify_tr("PdfCraft is drawing without a graphics processor, so it may be slow. Updating the graphics driver may help.");
+@@ -719,6 +751,7 @@ fn stage_control_file(
+ ///   is being resized, Windows stretched the window's swap chain, still at the old size, to the
+ ///   new one, so the text shimmered and the left panel's width bounced for as long as the drag
+ ///   lasted (issue #2738). A visual's last frame is shown at its own size instead.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ fn configure_gpu(native: &mut eframe::NativeOptions) {
+     let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut native.wgpu_options.wgpu_setup else { return };
+     // Nothing draws or dispatches indirectly, so wgpu's check of indirect arguments only costs a
+@@ -773,12 +806,14 @@ fn configure_gpu(native: &mut eframe::NativeOptions) {
+ 
+ /// How Direct3D 12 presents on Windows: through a DirectComposition visual (issue #2738), unless
+ /// `WGPU_DX12_PRESENTATION_SYSTEM` asked for something else (`asked`).
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ fn dx12_presentation(asked: Option<eframe::wgpu::Dx12SwapchainKind>) -> eframe::wgpu::Dx12SwapchainKind {
+     asked.unwrap_or(eframe::wgpu::Dx12SwapchainKind::DxgiFromVisual)
+ }
+ 
+ /// Surface textures must fit the device's enabled limits, not just the physical GPU's limits.
+ /// Clamp egui-wgpu's backend-specific requirements before enabling the adapter's full 2D extent.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ fn surface_texture_limits(mut required: eframe::wgpu::Limits, supported: &eframe::wgpu::Limits) -> eframe::wgpu::Limits {
+     required = required.or_worse_values_from(supported);
+     required.max_texture_dimension_2d = supported.max_texture_dimension_2d;
+@@ -786,6 +821,7 @@ fn surface_texture_limits(mut required: eframe::wgpu::Limits, supported: &eframe
+ }
+ 
+ /// A GPU with a connected monitor.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ struct DisplayGpu {
+     /// PCI `(vendor, device)` ids.
+@@ -797,6 +833,7 @@ struct DisplayGpu {
+ 
+ /// The GPUs with a connected monitor, as far as the system says: Linux reads the DRM connectors
+ /// in sysfs, Windows asks for the display devices attached to the desktop. Empty elsewhere.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ fn display_gpus() -> Vec<DisplayGpu> {
+     #[cfg(target_os = "linux")]
+     {
+@@ -813,6 +850,7 @@ fn display_gpus() -> Vec<DisplayGpu> {
+ }
+ 
+ /// Records one display of GPU `pci`; a GPU driving several displays is one entry.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
+ fn add_display_gpu(gpus: &mut Vec<DisplayGpu>, pci: (u32, u32), primary: bool) {
+     match gpus.iter_mut().find(|g| g.pci == pci) {
+@@ -826,7 +864,7 @@ fn add_display_gpu(gpus: &mut Vec<DisplayGpu>, pci: (u32, u32), primary: bool) {
+ /// adapter's PCI ids in its device id (`PCI\VEN_10DE&DEV_2204&SUBSYS_40421458&REV_A1`); a GPU with
+ /// no monitor lists its devices as not attached. Issue #378: a Ryzen desktop with the monitors on
+ /// an NVIDIA card, where the integrated GPU would otherwise be chosen.
+-#[cfg(target_os = "windows")]
++#[cfg(all(target_os = "windows", not(any(target_arch = "arm", craft_rt_angle))))]
+ fn windows_display_gpus() -> Vec<DisplayGpu> {
+     use winsafe::co::DISPLAY_DEVICE as Flags;
+     let mut gpus: Vec<DisplayGpu> = Vec::new();
+@@ -851,6 +889,7 @@ fn windows_display_gpus() -> Vec<DisplayGpu> {
+ 
+ /// The PCI `(vendor, device)` ids in a Windows device id such as
+ /// `PCI\VEN_10DE&DEV_2204&SUBSYS_40421458&REV_A1`; `None` for any other kind of device.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+ fn pci_ids(device_id: &str) -> Option<(u32, u32)> {
+     let field = |key: &str| {
+@@ -863,6 +902,7 @@ fn pci_ids(device_id: &str) -> Option<(u32, u32)> {
+ }
+ 
+ /// Whether a DRM connector name (`eDP-1`, `LVDS-1`, `DSI-1`) is a laptop's built-in panel.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+ fn is_internal_panel(connector: &str) -> bool {
+     ["eDP", "LVDS", "DSI"].iter().any(|kind| connector.starts_with(kind))
+@@ -898,6 +938,7 @@ fn linux_display_gpus(drm: &std::path::Path) -> Vec<DisplayGpu> {
+ /// primary display (a hybrid laptop's panel, #8; the primary display on Windows, #378), or else,
+ /// with no primary display known (a Linux desktop with a monitor on each GPU, #445), the discrete
+ /// one. Otherwise the most frugal kind: integrated, discrete, other, virtual, software.
++#[cfg(not(any(target_arch = "arm", craft_rt_angle)))]
+ fn pick_adapter(adapters: &[(u32, u32, eframe::wgpu::DeviceType)], displays: &[DisplayGpu], compositor: Option<(u32, u32)>) -> Option<usize> {
+     use eframe::wgpu::DeviceType;
+     let display = |pci: (u32, u32)| displays.iter().find(|g| g.pci == pci);
+diff --git a/crates/ui-egui/Cargo.toml b/crates/ui-egui/Cargo.toml
+index d77cd62..46b9db7 100644
+--- a/crates/ui-egui/Cargo.toml
++++ b/crates/ui-egui/Cargo.toml
+@@ -31,7 +31,7 @@ pdfcraft-platform = { workspace = true }
+ egui = { workspace = true, features = ["bytemuck", "default_fonts", "monochrome_emoji_fonts"] }
+ egui_extras = { workspace = true }
+ # `glow` is always on: `eframe::App::on_exit` takes a GL context when that feature is enabled.
+-eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "persistence", "links", "clipboard"] }
++eframe = { workspace = true, features = ["default_fonts", "glow", "accesskit", "persistence", "links", "clipboard"] }
+ serde = { workspace = true }
+ serde_json = { workspace = true }
+ log = { workspace = true }
+@@ -54,6 +54,12 @@ unicode-bidi = "0.3"
+ # that put fallback faces on the interface's baseline (#1676); the same skrifa egui uses.
+ skrifa = "0.44"
+ 
++
++# Craft RT: no wgpu on 32-bit Arm (its Direct3D 12 and Vulkan backends can't run on Windows RT): OpenGL ES
++# through ANGLE only there, and in the x86 test build of that path (`--cfg craft_rt_angle`).
++[target.'cfg(not(any(target_arch = "arm", craft_rt_angle)))'.dependencies]
++eframe = { workspace = true, features = ["wgpu"] }
++
+ [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ craft-update = { workspace = true }
+ # Control-channel tokens.

@@ -1,7 +1,7 @@
 # cadcraft rt
 
 cadcraft rt 0.21.0 is an unofficial arm32 build of [CADCraft](https://github.com/storytold/cadcraft) 0.21.0 by the artcraft team, for windows rt 8.1 and windows 10
-arm32. state: testing.
+arm32. state: released.
 
 ## what changes
 
@@ -31,7 +31,7 @@ from upstream's release tag `v0.21.0`:
 
 ```
 python -I rt/edits/cadcraft-rt.py <the app's source>
-python -I rt/build/build.py cadcraft arm32
+python -I rt/build/build.py cadcraft arm32 --variant thin
 ```
 
 the setup and the kits: `rt/RECIPE.md`.

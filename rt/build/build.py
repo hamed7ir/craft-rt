@@ -96,6 +96,11 @@ APPS = {
     'filmcraft': dict(repo=os.path.join(ROOT, 'src', 'filmcraft'),
                       packages={'app': ('filmcraft', 'filmcraft'), 'cli': ('filmcraft-cli', 'filmcraft-cli')},
                       egui='f502528', i18n='', features=[], env={'FILMCRAFT_REQUIRE_WINRES': '1'}),
+    # EffectCraft v0.26.0: no craft-i18n; egui b977090; craft-libs 8fa4db6 (craft-window git patch) + 33be356; keeps
+    # wgpu built (no backend on ARM32) and draws with glow: the CPU renderer; SAM 2 (candle) out on ARM32
+    'effectcraft': dict(repo=os.path.join(ROOT, 'src', 'effectcraft'),
+                        packages={'app': ('effectcraft', 'effectcraft'), 'cli': ('effectcraft-cli', 'effectcraft-cli')},
+                        egui='b977090', i18n='', features=[], env={'EFFECTCRAFT_REQUIRE_WINRES': '1'}),
     # the NEON self-test (rt\neon-check): the ported crates' NEON paths against scalar ones, run on the tablets
     'neoncheck': dict(repo=os.path.join(PROJECT, 'neon-check'), packages={'app': ('neon-check', 'neon-check')},
                       egui=None, i18n='', features=[], env={}),
@@ -124,6 +129,8 @@ REGISTRY_PATCHES = {
         ('wgpu', '30.0.1', 'patch', r'crates\wgpu-30.0.1.patch'),
         # PhotoCraft (photocraft-raster): sysinfo's reads of other processes' PEB need ntapi (no ARM32 build)
         ('sysinfo', '0.40.1', 'patch', r'crates\sysinfo-0.40.1.patch'),
+        ('sysinfo', '0.37.2', 'patch', r'crates\sysinfo-0.37.2.patch'),     # stage 2 (EffectCraft; the same change)
+        ('windows', '0.61.3', 'script', 'patch-windows-arm32.py'),          # stage 2: sysinfo 0.37's (EffectCraft)
         # NEON: aarch64-only NEON code on 32-bit Arm through rt\crates\neon-a32 (make-neon-patches.py)
         ('bytemuck', '1.25.2', 'patch', r'crates\bytemuck-1.25.2.patch'),
         ('memchr', '2.8.3', 'patch', r'crates\memchr-2.8.3.patch'),
@@ -170,7 +177,7 @@ GIT_PATCHES = {
 # craft-update for one repository holding every app (hamed7ir/craft-rt; make-update-patches.py writes these): each
 # app takes only its own `<app>-rt-<version>` tags (CRAFT_RT_TAG_PREFIX, set per app in main) and reads 100 releases.
 # Both arches: the x86 test build checks the same way. A new upstream revision needs its patch generated first.
-UPDATE_PATCH_REVS = ['8fa4db6', '93dac78', '6e03f65', '33be356', 'b2d2a1e', 'd00725a', 'a4db799']
+UPDATE_PATCH_REVS = ['8fa4db6', '93dac78', '6e03f65', '33be356', 'b2d2a1e', 'd00725a', 'a4db799', 'e2dc681']   # e2dc681: PdfCraft
 for _arch in GIT_PATCHES:
     GIT_PATCHES[_arch] += [('https://github.com/storytold/craft-libs', 'craft-libs-*', _rev, 'craft-update', 'crates/update',
                             r'crates\craft-update-%s.patch' % _rev) for _rev in UPDATE_PATCH_REVS]
@@ -230,6 +237,19 @@ def lock_git(repo):
     text = open(os.path.join(repo, 'Cargo.lock'), encoding='utf-8').read()
     pk = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "[^"]+"\nsource = "git\+([^"?#]+)[^"#]*#([0-9a-f]+)"', text)
     return {(n, u, s[:7]) for n, u, s in pk}
+
+
+def lock_users_at(repo, url, rev, names):
+    """'<crate> -> <dependency>' for every package of url@rev in the lock that depends on one of `names`."""
+    import tomllib
+    lock = tomllib.load(open(os.path.join(repo, 'Cargo.lock'), 'rb'))
+    users = []
+    for p in lock.get('package', []):
+        src = p.get('source', '')
+        if not (src.startswith('git+' + url) and src.split('#')[-1].startswith(rev)):
+            continue
+        users += ['%s -> %s' % (p['name'], d) for d in p.get('dependencies', []) if d.split(' ')[0] in names]
+    return users
 
 
 def registry_source(name, version):
@@ -351,6 +371,19 @@ def git_patch_lines(app, arch):
             if m:
                 dirs.setdefault(m.group(1), os.path.dirname(toml))
         names = sorted(n for n, u, r in locked if u == url and r == rev)
+        # cargo's [patch."<url>"] goes by crate name for EVERY revision of the repository: a crate the app also locks
+        # at another revision would be replaced there too (PdfCraft 12-02: craft-cms at e2dc681, and renamed
+        # craft-cms-v2 at 8503f24, which then lacked its srgb_v2). Such a crate stays on git, unchanged, when no crate
+        # of this revision depends on it (then no copy of it inside the patched checkout is reached either).
+        clash = [n for n in names if any(u == url and r != rev and m == n for m, u, r in locked)]
+        if clash:
+            users = lock_users_at(app['repo'], url, rev, clash)
+            if users:
+                sys.exit('%s %s: %s also locked at another revision, and used by %s: cannot patch this revision'
+                         % (url, rev, ', '.join(clash), ', '.join(users)))
+            names = [n for n in names if n not in clash]
+            log('%s %s: %s stays on git (locked at another revision too; nothing of this one uses it)'
+                % (url, rev, ', '.join(clash)))
         missing = [n for n in names if n not in dirs]
         if missing:
             sys.exit('%s %s: no crate dir for %s in %s' % (url, rev, ', '.join(missing), dst))

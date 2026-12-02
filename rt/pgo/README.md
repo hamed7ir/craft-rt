@@ -11,7 +11,8 @@ windows 10 arm32 15035), merged with `llvm-profdata merge` of llvm-rt 2.4 (the l
 | `pdfcraft-arm32.profdata` | 67,677,936 bytes | `f6843f8a792765bec21353b22f592e21c8c4ac54dd54355da6ab8ad6ae4be0ea` | pdfcraft rt 0.22.0 (2026-11-27) |
 | `photocraft-arm32.profdata` | 74,828,680 bytes | `951ad2f5e26540416e648b8e1fc4f267cae89cbd788d7814bd2e992c53c36eed` | photocraft rt 0.23.1 (2026-11-27) |
 
-the other apps get theirs from one pgo kit with all of them in it. unzip, then for example:
+the other apps are released with thinlto only: no pgo for now, it doubles the work for every new version. a profile
+can come later for the ones we pick, into the same zip. unzip, then for example:
 
     python -I rt\build\build.py pdfcraft arm32 --variant thin --pgo use=<folder>\pdfcraft-arm32.profdata
 

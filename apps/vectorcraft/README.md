@@ -1,7 +1,7 @@
 # vectorcraft rt
 
 vectorcraft rt 0.24.1 is an unofficial arm32 build of [VectorCraft](https://github.com/storytold/vectorcraft) 0.24.1 by the artcraft team, for windows rt 8.1 and windows 10
-arm32. state: testing.
+arm32. state: released.
 
 ## what changes
 
@@ -29,7 +29,7 @@ from upstream's release tag `v0.24.1`:
 
 ```
 python -I rt/edits/vectorcraft-rt.py <the app's source>
-python -I rt/build/build.py vectorcraft arm32
+python -I rt/build/build.py vectorcraft arm32 --variant thin
 ```
 
 the setup and the kits: `rt/RECIPE.md`.
