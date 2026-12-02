@@ -1,0 +1,3266 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 5e00a57..d62739f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -90,3 +90,7 @@ features = ["std"]
+ 
+ [dependencies.pxfm]
+ version = "^0.1.23"
++
++# Craft RT: the aarch64 NEON code also builds for 32-bit Arm, through this shim
++[target.'cfg(target_arch = "arm")'.dependencies.neon-a32]
++path = "../../../rt/crates/neon-a32"
+diff --git a/src/alpha_handle_f16.rs b/src/alpha_handle_f16.rs
+index b92a927..fb8617c 100644
+--- a/src/alpha_handle_f16.rs
++++ b/src/alpha_handle_f16.rs
+@@ -29,9 +29,9 @@
+ #![forbid(unsafe_code)]
+ #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+ use crate::avx2::{avx_premultiply_alpha_rgba_f16, avx_unpremultiply_alpha_rgba_f16};
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ use crate::neon::{neon_premultiply_alpha_rgba_f16, neon_unpremultiply_alpha_rgba_f16};
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ use crate::neon::{neon_premultiply_alpha_rgba_f16_full, neon_unpremultiply_alpha_rgba_f16_full};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+ use crate::sse::{sse_premultiply_alpha_rgba_f16, sse_unpremultiply_alpha_rgba_f16};
+@@ -96,10 +96,10 @@ pub(crate) fn premultiply_alpha_rgba_f16(
+ ) {
+     #[allow(clippy::type_complexity)]
+     let mut _dispatcher: fn(&mut [f16], &[f16]) = premultiply_pixel_f16_row;
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_premultiply_alpha_rgba_f16;
+-        if std::arch::is_aarch64_feature_detected!("fp16") {
++        if __craft_rt_detect!("fp16") {
+             _dispatcher = neon_premultiply_alpha_rgba_f16_full;
+         }
+     }
+@@ -139,10 +139,10 @@ pub(crate) fn unpremultiply_alpha_rgba_f16(
+     _pool: &ScalingPool,
+ ) {
+     let mut _dispatcher: fn(&mut [f16]) = unpremultiply_pixel_f16_row;
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_unpremultiply_alpha_rgba_f16;
+-        if std::arch::is_aarch64_feature_detected!("fp16") {
++        if __craft_rt_detect!("fp16") {
+             _dispatcher = neon_unpremultiply_alpha_rgba_f16_full;
+         }
+     }
+diff --git a/src/alpha_handle_f32.rs b/src/alpha_handle_f32.rs
+index 7ee58e8..64788ae 100644
+--- a/src/alpha_handle_f32.rs
++++ b/src/alpha_handle_f32.rs
+@@ -30,7 +30,7 @@
+ 
+ #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+ use crate::avx2::{avx_premultiply_alpha_rgba_f32, avx_unpremultiply_alpha_rgba_f32};
+-#[cfg(all(target_arch = "aarch64", feature = "neon",))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon",))]
+ use crate::neon::{neon_premultiply_alpha_rgba_f32, neon_unpremultiply_alpha_rgba_f32};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+ use crate::sse::{sse_premultiply_alpha_rgba_f32, sse_unpremultiply_alpha_rgba_f32};
+@@ -163,7 +163,7 @@ pub(crate) fn premultiply_alpha_rgba_f32(
+ ) {
+     #[allow(clippy::type_complexity)]
+     let mut _dispatcher: fn(&mut [f32], &[f32]) = premultiply_rgba_f32_row;
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_premultiply_alpha_rgba_f32;
+     }
+@@ -216,7 +216,7 @@ pub(crate) fn unpremultiply_alpha_rgba_f32(
+     _pool: &ScalingPool,
+ ) {
+     let mut _dispatcher: fn(&mut [f32]) = unpremultiply_rgba_f32_row;
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_unpremultiply_alpha_rgba_f32;
+     }
+diff --git a/src/alpha_handle_u16.rs b/src/alpha_handle_u16.rs
+index 820aba8..dafc365 100644
+--- a/src/alpha_handle_u16.rs
++++ b/src/alpha_handle_u16.rs
+@@ -32,7 +32,7 @@
+ #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+ use crate::avx2::{avx_premultiply_alpha_rgba_u16, avx_unpremultiply_alpha_rgba_u16};
+ use crate::mixed_storage::CpuRound;
+-#[cfg(all(target_arch = "aarch64", feature = "neon",))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon",))]
+ use crate::neon::{neon_premultiply_alpha_rgba_u16, neon_unpremultiply_alpha_rgba_u16};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+ use crate::sse::{premultiply_alpha_sse_rgba_u16, unpremultiply_alpha_sse_rgba_u16};
+@@ -276,7 +276,7 @@ pub(crate) fn premultiply_alpha_rgba_u16(
+             _dispatcher = avx_premultiply_alpha_rgba_u16;
+         }
+     }
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_premultiply_alpha_rgba_u16;
+     }
+@@ -342,7 +342,7 @@ pub(crate) fn unpremultiply_alpha_rgba_u16(
+             _dispatcher = avx_unpremultiply_alpha_rgba_u16;
+         }
+     }
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_unpremultiply_alpha_rgba_u16;
+     }
+diff --git a/src/alpha_handle_u8.rs b/src/alpha_handle_u8.rs
+index dad69cd..e3caf5f 100644
+--- a/src/alpha_handle_u8.rs
++++ b/src/alpha_handle_u8.rs
+@@ -31,7 +31,7 @@
+ use crate::WorkloadStrategy;
+ #[cfg(all(target_arch = "x86_64", feature = "avx"))]
+ use crate::avx2::{avx_premultiply_alpha_rgba, avx_unpremultiply_alpha_rgba};
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ use crate::neon::{neon_premultiply_alpha_rgba, neon_unpremultiply_alpha_rgba};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+ use crate::sse::*;
+@@ -167,7 +167,7 @@ pub(crate) fn premultiply_alpha_rgba(
+     _pool: &ScalingPool,
+ ) {
+     let mut _dispatcher: fn(&mut [u8], &[u8]) = premultiply_alpha_rgba_impl;
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_premultiply_alpha_rgba;
+     }
+@@ -229,7 +229,7 @@ pub(crate) fn unpremultiply_alpha_rgba(
+     workload_strategy: WorkloadStrategy,
+ ) {
+     let mut _dispatcher: fn(&mut [u8], WorkloadStrategy) = unpremultiply_alpha_rgba_impl;
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         _dispatcher = neon_unpremultiply_alpha_rgba;
+     }
+diff --git a/src/factory/cbcr16.rs b/src/factory/cbcr16.rs
+index e80bbdc..7759be0 100644
+--- a/src/factory/cbcr16.rs
++++ b/src/factory/cbcr16.rs
+@@ -44,7 +44,7 @@ impl HorizontalFilterPass<u16, f32, 2> for ImageStore<'_, u16, 2> {
+         if options.bit_depth <= 12 {
+             let approx =
+                 filter_weights.numerical_approximation_i16::<{ crate::support::PRECISION }>(0);
+-            #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++            #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+             {
+                 use crate::neon::{
+                     convolve_horizontal_gray_alpha_neon_rows_4_lb_u16,
+@@ -57,7 +57,7 @@ impl HorizontalFilterPass<u16, f32, 2> for ImageStore<'_, u16, 2> {
+                     _threading_policy: threading_policy,
+                 });
+             }
+-            #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++            #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+             {
+                 use crate::fixed_point_horizontal::{
+                     convolve_row_handler_fixed_point, convolve_row_handler_fixed_point_4,
+@@ -70,7 +70,7 @@ impl HorizontalFilterPass<u16, f32, 2> for ImageStore<'_, u16, 2> {
+                 });
+             }
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::{
+                 convolve_horizontal_cbcr_neon_f32_u16_row,
+@@ -83,7 +83,7 @@ impl HorizontalFilterPass<u16, f32, 2> for ImageStore<'_, u16, 2> {
+                 _threading_policy: threading_policy,
+             })
+         }
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::floating_point_horizontal::{
+                 convolve_row_handler_floating_point, convolve_row_handler_floating_point_4,
+diff --git a/src/factory/cbcr8.rs b/src/factory/cbcr8.rs
+index 6acf505..b7cc06f 100644
+--- a/src/factory/cbcr8.rs
++++ b/src/factory/cbcr8.rs
+@@ -48,7 +48,7 @@ impl HorizontalFilterPass<u8, f32, 2> for ImageStore<'_, u8, 2> {
+         > = Some(handle_fixed_rows_4_u8::<2>);
+         let mut _dispatcher_1_row: fn(&[u8], &mut [u8], &FilterWeights<i16>, u32) =
+             handle_fixed_row_u8::<2>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::{
+                 convolve_horizontal_cbcr_neon_row, convolve_horizontal_cbcr_neon_rows_4_u8,
+@@ -57,7 +57,7 @@ impl HorizontalFilterPass<u8, f32, 2> for ImageStore<'_, u8, 2> {
+             _dispatcher_1_row = convolve_horizontal_cbcr_neon_row;
+             #[cfg(feature = "rdm")]
+             if _scale_factor < 8.
+-                && std::arch::is_aarch64_feature_detected!("rdm")
++                && __craft_rt_detect!("rdm")
+                 && _options.workload_strategy == crate::WorkloadStrategy::PreferSpeed
+             {
+                 use crate::neon::{
+@@ -69,7 +69,7 @@ impl HorizontalFilterPass<u8, f32, 2> for ImageStore<'_, u8, 2> {
+             }
+             #[cfg(feature = "nightly_i8mm")]
+             if _scale_factor < 10.
+-                && std::arch::is_aarch64_feature_detected!("i8mm")
++                && __craft_rt_detect!("i8mm")
+                 && _options.workload_strategy == crate::WorkloadStrategy::PreferSpeed
+             {
+                 use crate::neon::{
+diff --git a/src/factory/cbcr_f32.rs b/src/factory/cbcr_f32.rs
+index b3049a8..01f76f3 100644
+--- a/src/factory/cbcr_f32.rs
++++ b/src/factory/cbcr_f32.rs
+@@ -39,7 +39,7 @@ use crate::factory::rgb_f32::{
+ };
+ use crate::filter_weights::{FilterBounds, FilterWeights};
+ use crate::image_store::ImageStore;
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ use crate::neon::*;
+ use crate::plan::{HorizontalFiltering, VerticalFiltering};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+@@ -102,7 +102,7 @@ impl VerticalConvolutionPass<f32, f32, 2> for ImageStore<'_, f32, 2> {
+             &[f32],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f32;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher = convolve_vertical_rgb_neon_row_f32;
+         }
+@@ -148,7 +148,7 @@ impl VerticalConvolutionPass<f32, f64, 2> for ImageStore<'_, f32, 2> {
+             &[f64],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f64;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_vertical_neon_row_f32_f64;
+             _dispatcher = convolve_vertical_neon_row_f32_f64;
+diff --git a/src/factory/plane_f32.rs b/src/factory/plane_f32.rs
+index 362fa43..eb0a239 100644
+--- a/src/factory/plane_f32.rs
++++ b/src/factory/plane_f32.rs
+@@ -37,7 +37,7 @@ use crate::factory::rgb_f32::{
+     convolve_vertical_rgb_native_row_f32, convolve_vertical_rgb_native_row_f64,
+ };
+ use crate::filter_weights::{FilterBounds, FilterWeights};
+-#[cfg(all(target_arch = "aarch64", feature = "neon",))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon",))]
+ use crate::neon::{
+     convolve_horizontal_plane_neon_row_one, convolve_horizontal_plane_neon_rows_4,
+     convolve_vertical_rgb_neon_row_f32,
+@@ -62,7 +62,7 @@ impl HorizontalFilterPass<f32, f32, 1> for ImageStore<'_, f32, 1> {
+         > = Some(convolve_horizontal_rgba_4_row_f32::<1>);
+         let mut _dispatcher_row: fn(&[f32], &mut [f32], &FilterWeights<f32>, u32) =
+             convolve_horizontal_native_row_f32::<1>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher_4_rows = Some(convolve_horizontal_plane_neon_rows_4);
+             _dispatcher_row = convolve_horizontal_plane_neon_row_one;
+@@ -112,7 +112,7 @@ impl HorizontalFilterPass<f32, f64, 1> for ImageStore<'_, f32, 1> {
+         > = Some(convolve_horizontal_4_row_f32_f64::<1>);
+         let mut _dispatcher_row: fn(&[f32], &mut [f32], &FilterWeights<f64>, u32) =
+             convolve_horizontal_native_row_f32_f64::<1>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::{
+                 convolve_horizontal_plane_neon_row_one_f32_f64,
+@@ -163,7 +163,7 @@ impl VerticalConvolutionPass<f32, f32, 1> for ImageStore<'_, f32, 1> {
+             &[f32],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f32;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher = convolve_vertical_rgb_neon_row_f32;
+         }
+@@ -209,7 +209,7 @@ impl VerticalConvolutionPass<f32, f64, 1> for ImageStore<'_, f32, 1> {
+             &[f64],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f64;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_vertical_neon_row_f32_f64;
+             _dispatcher = convolve_vertical_neon_row_f32_f64;
+diff --git a/src/factory/plane_s16.rs b/src/factory/plane_s16.rs
+index f752f52..ea0f90f 100644
+--- a/src/factory/plane_s16.rs
++++ b/src/factory/plane_s16.rs
+@@ -52,11 +52,11 @@ impl HorizontalFilterPass<i16, f32, 1> for ImageStore<'_, i16, 1> {
+             });
+         }
+         let weights_q0_15 = DefaultWeightsConverter::default().prepare_weights(&filter_weights);
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             #[cfg(feature = "rdm")]
+             {
+-                if std::arch::is_aarch64_feature_detected!("rdm") {
++                if __craft_rt_detect!("rdm") {
+                     let approx_num_q031 = filter_weights.numerical_approximation::<i32, 31>(0);
+                     use crate::neon::{
+                         convolve_horizontal_plane_neon_rows_4_hb_s16,
+@@ -98,7 +98,7 @@ impl HorizontalFilterPass<i16, f32, 1> for ImageStore<'_, i16, 1> {
+             }
+         }
+ 
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::fixed_point_horizontal::{
+                 convolve_row_handler_fixed_point, convolve_row_handler_fixed_point_4,
+@@ -120,11 +120,11 @@ impl VerticalConvolutionPass<i16, f32, 1> for ImageStore<'_, i16, 1> {
+         options: ConvolutionOptions,
+     ) -> Arc<dyn ColumnFilter<i16, 1> + Send + Sync> {
+         if options.bit_depth > 12 {
+-            #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++            #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+             {
+                 #[cfg(feature = "rdm")]
+                 {
+-                    if std::arch::is_aarch64_feature_detected!("rdm") {
++                    if __craft_rt_detect!("rdm") {
+                         let approx_num_q031 = filter_weights.numerical_approximation::<i32, 31>(0);
+                         use crate::neon::convolve_column_hb_s16;
+                         return Arc::new(VerticalFiltering {
+@@ -143,7 +143,7 @@ impl VerticalConvolutionPass<i16, f32, 1> for ImageStore<'_, i16, 1> {
+             });
+         }
+         let filter_weights = DefaultWeightsConverter::default().prepare_weights(&filter_weights);
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_column_lb_i16;
+             Arc::new(VerticalFiltering {
+@@ -165,7 +165,7 @@ impl VerticalConvolutionPass<i16, f32, 1> for ImageStore<'_, i16, 1> {
+             }
+         }
+ 
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::fixed_point_vertical::column_handler_fixed_point;
+             Arc::new(VerticalFiltering {
+diff --git a/src/factory/plane_u16.rs b/src/factory/plane_u16.rs
+index c3408de..ee47618 100644
+--- a/src/factory/plane_u16.rs
++++ b/src/factory/plane_u16.rs
+@@ -71,7 +71,7 @@ impl HorizontalFilterPass<u16, f32, 1> for ImageStore<'_, u16, 1> {
+                     _threading_policy: threading_policy,
+                 });
+             }
+-            #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++            #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+             {
+                 use crate::neon::{
+                     convolve_horizontal_plane_neon_rows_4_lb_u16,
+@@ -84,7 +84,7 @@ impl HorizontalFilterPass<u16, f32, 1> for ImageStore<'_, u16, 1> {
+                     _threading_policy: threading_policy,
+                 });
+             }
+-            #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++            #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+             {
+                 use crate::fixed_point_horizontal::{
+                     convolve_row_handler_fixed_point, convolve_row_handler_fixed_point_4,
+@@ -126,11 +126,11 @@ impl HorizontalFilterPass<u16, f32, 1> for ImageStore<'_, u16, 1> {
+                 });
+             }
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             #[cfg(feature = "rdm")]
+             {
+-                let has_rdm = std::arch::is_aarch64_feature_detected!("rdm");
++                let has_rdm = __craft_rt_detect!("rdm");
+                 if has_rdm {
+                     use crate::neon::{
+                         convolve_horizontal_plane_neon_rows_4_hb_u16,
+@@ -158,7 +158,7 @@ impl HorizontalFilterPass<u16, f32, 1> for ImageStore<'_, u16, 1> {
+                 _threading_policy: threading_policy,
+             })
+         }
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::floating_point_horizontal::{
+                 convolve_row_handler_floating_point, convolve_row_handler_floating_point_4,
+@@ -189,13 +189,13 @@ pub(crate) fn default_u16_column_plan<const CN: usize>(
+     options: ConvolutionOptions,
+ ) -> Arc<dyn ColumnFilter<u16, CN> + Send + Sync> {
+     if options.bit_depth > 12 {
+-        #[cfg(all(target_arch = "aarch64", feature = "sve"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "sve"))]
+         {
+             if options.bit_depth <= 15 {
+                 use crate::sve2::convolve_vertical_sve2_u16_dot;
+                 let filter_weights =
+                     DefaultWeightsConverter::default().prepare_weights(&filter_weights);
+-                if std::arch::is_aarch64_feature_detected!("sve2") {
++                if __craft_rt_detect!("sve2") {
+                     return Arc::new(VerticalFiltering {
+                         filter_weights,
+                         threading_policy,
+@@ -204,9 +204,9 @@ pub(crate) fn default_u16_column_plan<const CN: usize>(
+                 }
+             }
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon", feature = "rdm"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon", feature = "rdm"))]
+         {
+-            if std::arch::is_aarch64_feature_detected!("rdm")
++            if __craft_rt_detect!("rdm")
+                 && options.workload_strategy == crate::WorkloadStrategy::PreferSpeed
+             {
+                 let filter_weights = filter_weights.numerical_approximation::<i32, 31>(0);
+@@ -218,7 +218,7 @@ pub(crate) fn default_u16_column_plan<const CN: usize>(
+                 });
+             }
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_column_u16;
+             Arc::new(VerticalFiltering {
+@@ -258,7 +258,7 @@ pub(crate) fn default_u16_column_plan<const CN: usize>(
+                 });
+             }
+         }
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::floating_point_vertical::column_handler_floating_point;
+             Arc::new(VerticalFiltering {
+@@ -269,7 +269,7 @@ pub(crate) fn default_u16_column_plan<const CN: usize>(
+         }
+     } else {
+         let filter_weights = DefaultWeightsConverter::default().prepare_weights(&filter_weights);
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_column_lb_u16;
+             Arc::new(VerticalFiltering {
+@@ -310,7 +310,7 @@ pub(crate) fn default_u16_column_plan<const CN: usize>(
+                 });
+             }
+         }
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::fixed_point_vertical::column_handler_fixed_point;
+             Arc::new(VerticalFiltering {
+diff --git a/src/factory/plane_u8.rs b/src/factory/plane_u8.rs
+index 9f38697..ea1c3d2 100644
+--- a/src/factory/plane_u8.rs
++++ b/src/factory/plane_u8.rs
+@@ -32,7 +32,7 @@ use crate::convolution::{
+ use crate::factory::rgb_u8::vertical_strategy_u8;
+ use crate::filter_weights::FilterWeights;
+ use crate::handler_provider::{handle_fixed_row_u8, handle_fixed_rows_4_u8};
+-#[cfg(all(target_arch = "aarch64", feature = "neon",))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon",))]
+ use crate::neon::{convolve_horizontal_plane_neon_row, convolve_horizontal_plane_neon_rows_4_u8};
+ use crate::plan::HorizontalFiltering;
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+@@ -52,7 +52,7 @@ impl HorizontalFilterPass<u8, f32, 1> for ImageStore<'_, u8, 1> {
+         > = Some(handle_fixed_rows_4_u8::<1>);
+         let mut _dispatcher_1_row: fn(&[u8], &mut [u8], &FilterWeights<i16>, u32) =
+             handle_fixed_row_u8::<1>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             match _options.workload_strategy {
+                 crate::WorkloadStrategy::PreferQuality => {
+@@ -64,7 +64,7 @@ impl HorizontalFilterPass<u8, f32, 1> for ImageStore<'_, u8, 1> {
+                     _dispatcher_1_row = convolve_horizontal_plane_neon_row;
+                     #[cfg(feature = "rdm")]
+                     if _scale_factor < 8.
+-                        && std::arch::is_aarch64_feature_detected!("rdm")
++                        && __craft_rt_detect!("rdm")
+                         && _options.workload_strategy == crate::WorkloadStrategy::PreferSpeed
+                     {
+                         use crate::neon::{
+diff --git a/src/factory/rgb_f32.rs b/src/factory/rgb_f32.rs
+index 706c628..5003a89 100644
+--- a/src/factory/rgb_f32.rs
++++ b/src/factory/rgb_f32.rs
+@@ -33,7 +33,7 @@ use crate::convolve_naive_f32::*;
+ use crate::filter_weights::{FilterBounds, FilterWeights};
+ use crate::floating_point_vertical::column_handler_floating_point;
+ use crate::image_store::ImageStore;
+-#[cfg(all(target_arch = "aarch64", feature = "neon",))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon",))]
+ use crate::neon::*;
+ use crate::plan::{HorizontalFiltering, VerticalFiltering};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+@@ -76,7 +76,7 @@ impl HorizontalFilterPass<f32, f32, 3> for ImageStore<'_, f32, 3> {
+         > = Some(convolve_horizontal_rgba_4_row_f32::<3>);
+         let mut _dispatcher_row: fn(&[f32], &mut [f32], &FilterWeights<f32>, u32) =
+             convolve_horizontal_native_row_f32::<3>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher_4_rows = Some(convolve_horizontal_rgb_neon_rows_4_f32);
+             _dispatcher_row = convolve_horizontal_rgb_neon_row_one_f32;
+@@ -126,7 +126,7 @@ impl HorizontalFilterPass<f32, f64, 3> for ImageStore<'_, f32, 3> {
+         > = Some(convolve_horizontal_4_row_f32_f64::<3>);
+         let mut _dispatcher_row: fn(&[f32], &mut [f32], &FilterWeights<f64>, u32) =
+             convolve_horizontal_native_row_f32_f64::<3>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::{
+                 convolve_horizontal_rgb_neon_row_one_f32_f64,
+@@ -178,7 +178,7 @@ impl VerticalConvolutionPass<f32, f32, 3> for ImageStore<'_, f32, 3> {
+             &[f32],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f32;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher = convolve_vertical_rgb_neon_row_f32;
+         }
+@@ -228,7 +228,7 @@ impl VerticalConvolutionPass<f32, f64, 3> for ImageStore<'_, f32, 3> {
+             use crate::factory::rgb_f32::convolve_vertical_rgb_native_row_f64;
+             _dispatcher = convolve_vertical_rgb_native_row_f64;
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_vertical_neon_row_f32_f64;
+             _dispatcher = convolve_vertical_neon_row_f32_f64;
+diff --git a/src/factory/rgb_u16.rs b/src/factory/rgb_u16.rs
+index 62987c1..31e45c2 100644
+--- a/src/factory/rgb_u16.rs
++++ b/src/factory/rgb_u16.rs
+@@ -44,7 +44,7 @@ impl HorizontalFilterPass<u16, f32, 3> for ImageStore<'_, u16, 3> {
+         if options.bit_depth <= 12 {
+             let approx =
+                 filter_weights.numerical_approximation_i16::<{ crate::support::PRECISION }>(0);
+-            #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++            #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+             {
+                 use crate::neon::{
+                     convolve_horizontal_rgb_neon_rows_4_lb_u16,
+@@ -93,7 +93,7 @@ impl HorizontalFilterPass<u16, f32, 3> for ImageStore<'_, u16, 3> {
+                     }
+                 }
+             }
+-            #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++            #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+             {
+                 use crate::fixed_point_horizontal::{
+                     convolve_row_handler_fixed_point, convolve_row_handler_fixed_point_4,
+@@ -106,11 +106,11 @@ impl HorizontalFilterPass<u16, f32, 3> for ImageStore<'_, u16, 3> {
+                 });
+             }
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             #[cfg(feature = "rdm")]
+             {
+-                let has_rdm = std::arch::is_aarch64_feature_detected!("rdm");
++                let has_rdm = __craft_rt_detect!("rdm");
+                 if has_rdm {
+                     use crate::neon::{
+                         convolve_horizontal_rgb_neon_rows_4_hb_u16,
+@@ -167,7 +167,7 @@ impl HorizontalFilterPass<u16, f32, 3> for ImageStore<'_, u16, 3> {
+                 });
+             }
+         }
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::floating_point_horizontal::{
+                 convolve_row_handler_floating_point, convolve_row_handler_floating_point_4,
+diff --git a/src/factory/rgb_u8.rs b/src/factory/rgb_u8.rs
+index 426931f..b326b61 100644
+--- a/src/factory/rgb_u8.rs
++++ b/src/factory/rgb_u8.rs
+@@ -37,7 +37,7 @@ use crate::handler_provider::{
+     handle_fixed_column_u8, handle_fixed_row_u8, handle_fixed_rows_4_u8,
+ };
+ use crate::image_store::ImageStore;
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ use crate::neon::*;
+ use crate::plan::{HorizontalFiltering, VerticalFiltering};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+@@ -61,7 +61,7 @@ impl HorizontalFilterPass<u8, f32, 3> for ImageStore<'_, u8, 3> {
+         > = Some(handle_fixed_rows_4_u8::<3>);
+         let mut _dispatcher_1_row: fn(&[u8], &mut [u8], &FilterWeights<i16>, u32) =
+             handle_fixed_row_u8::<3>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             match _options.workload_strategy {
+                 crate::WorkloadStrategy::PreferQuality => {
+@@ -71,10 +71,10 @@ impl HorizontalFilterPass<u8, f32, 3> for ImageStore<'_, u8, 3> {
+                 crate::WorkloadStrategy::PreferSpeed => {
+                     _dispatcher_4_rows = Some(convolve_horizontal_rgb_neon_rows_4);
+                     _dispatcher_1_row = convolve_horizontal_rgb_neon_row_one;
+-                    #[cfg(all(target_arch = "aarch64", feature = "sve"))]
++                    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "sve"))]
+                     if _scale_factor < 10.
+-                        && std::arch::is_aarch64_feature_detected!("sve2")
+-                        && std::arch::is_aarch64_feature_detected!("i8mm")
++                        && __craft_rt_detect!("sve2")
++                        && __craft_rt_detect!("i8mm")
+                     {
+                         use crate::sve2::{
+                             sve_convolve_horizontal_rgb_neon_row_one_dot,
+@@ -90,7 +90,7 @@ impl HorizontalFilterPass<u8, f32, 3> for ImageStore<'_, u8, 3> {
+                         });
+                     }
+                     #[cfg(feature = "rdm")]
+-                    if _scale_factor < 8.0 && std::arch::is_aarch64_feature_detected!("rdm") {
++                    if _scale_factor < 8.0 && __craft_rt_detect!("rdm") {
+                         use crate::neon::{
+                             convolve_horizontal_rgb_neon_rdm_row_one,
+                             convolve_horizontal_rgb_neon_rdm_rows_4,
+@@ -99,7 +99,7 @@ impl HorizontalFilterPass<u8, f32, 3> for ImageStore<'_, u8, 3> {
+                         _dispatcher_1_row = convolve_horizontal_rgb_neon_rdm_row_one;
+                     }
+                     #[cfg(feature = "nightly_i8mm")]
+-                    if _scale_factor < 5.5 && std::arch::is_aarch64_feature_detected!("i8mm") {
++                    if _scale_factor < 5.5 && __craft_rt_detect!("i8mm") {
+                         use crate::neon::{
+                             convolve_horizontal_rgb_neon_row_one_dot,
+                             convolve_horizontal_rgb_neon_rows_4_dot,
+@@ -171,13 +171,13 @@ pub(crate) fn vertical_strategy_u8<const N: usize>(
+     let mut _dispatcher: fn(usize, &FilterBounds, &[u8], &mut [u8], usize, &[i16], u32) =
+         handle_fixed_column_u8;
+     // For more downscaling better to use more precise version
+-    #[cfg(all(target_arch = "aarch64", feature = "sve"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "sve"))]
+     match _options.workload_strategy {
+         crate::WorkloadStrategy::PreferQuality => {}
+         crate::WorkloadStrategy::PreferSpeed => {
+             if _scale_factor < 10.
+-                && std::arch::is_aarch64_feature_detected!("sve2")
+-                && std::arch::is_aarch64_feature_detected!("i8mm")
++                && __craft_rt_detect!("sve2")
++                && __craft_rt_detect!("i8mm")
+             {
+                 use crate::sve2::convolve_vertical_sve2_i8_dot;
+                 let i_weights = filter_weights.numerical_approximation_q0_7(0);
+@@ -189,7 +189,7 @@ pub(crate) fn vertical_strategy_u8<const N: usize>(
+             }
+         }
+     }
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     {
+         match _options.workload_strategy {
+             crate::WorkloadStrategy::PreferQuality => {
+@@ -198,7 +198,7 @@ pub(crate) fn vertical_strategy_u8<const N: usize>(
+             }
+             crate::WorkloadStrategy::PreferSpeed => {
+                 #[cfg(feature = "rdm")]
+-                if _scale_factor < 8. && std::arch::is_aarch64_feature_detected!("rdm") {
++                if _scale_factor < 8. && __craft_rt_detect!("rdm") {
+                     use crate::neon::convolve_vertical_neon_i16_precision;
+                     _dispatcher = convolve_vertical_neon_i16_precision;
+                 } else {
+@@ -206,7 +206,7 @@ pub(crate) fn vertical_strategy_u8<const N: usize>(
+                     _dispatcher = convolve_vertical_neon_i32_precision;
+                 }
+                 #[cfg(feature = "nightly_i8mm")]
+-                if _scale_factor < 10. && std::arch::is_aarch64_feature_detected!("i8mm") {
++                if _scale_factor < 10. && __craft_rt_detect!("i8mm") {
+                     use crate::neon::convolve_vertical_neon_i8_dot;
+                     let i_weights = filter_weights.numerical_approximation_q0_7(0);
+                     return Arc::new(VerticalFiltering {
+diff --git a/src/factory/rgba_f32.rs b/src/factory/rgba_f32.rs
+index b2581ec..92150ad 100644
+--- a/src/factory/rgba_f32.rs
++++ b/src/factory/rgba_f32.rs
+@@ -37,7 +37,7 @@ use crate::factory::rgb_f32::{
+     convolve_vertical_rgb_native_row_f32, convolve_vertical_rgb_native_row_f64,
+ };
+ use crate::filter_weights::*;
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ use crate::neon::*;
+ use crate::plan::{HorizontalFiltering, VerticalFiltering};
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+@@ -56,7 +56,7 @@ impl HorizontalFilterPass<f32, f32, 4> for ImageStore<'_, f32, 4> {
+         > = Some(convolve_horizontal_rgba_4_row_f32::<4>);
+         let mut _dispatcher_row: fn(&[f32], &mut [f32], &FilterWeights<f32>, u32) =
+             convolve_horizontal_native_row_f32::<4>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher_4_rows = Some(convolve_horizontal_rgba_neon_rows_4);
+             _dispatcher_row = convolve_horizontal_rgba_neon_row_one;
+@@ -108,7 +108,7 @@ impl HorizontalFilterPass<f32, f64, 4> for ImageStore<'_, f32, 4> {
+         #[allow(clippy::type_complexity)]
+         let mut _dispatcher_row: fn(&[f32], &mut [f32], &FilterWeights<f64>, u32) =
+             convolve_horizontal_native_row_f32_f64::<4>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::{
+                 convolve_horizontal_rgba_neon_row_one_f32_f64,
+@@ -159,7 +159,7 @@ impl VerticalConvolutionPass<f32, f32, 4> for ImageStore<'_, f32, 4> {
+             &[f32],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f32;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             _dispatcher = convolve_vertical_rgb_neon_row_f32;
+         }
+@@ -205,7 +205,7 @@ impl VerticalConvolutionPass<f32, f64, 4> for ImageStore<'_, f32, 4> {
+             &[f64],
+             u32,
+         ) = convolve_vertical_rgb_native_row_f64;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             use crate::neon::convolve_vertical_neon_row_f32_f64;
+             _dispatcher = convolve_vertical_neon_row_f32_f64;
+diff --git a/src/factory/rgba_u16.rs b/src/factory/rgba_u16.rs
+index 35f5a75..96964d9 100644
+--- a/src/factory/rgba_u16.rs
++++ b/src/factory/rgba_u16.rs
+@@ -46,7 +46,7 @@ impl HorizontalFilterPass<u16, f32, 4> for ImageStore<'_, u16, 4> {
+         if options.bit_depth <= 12 {
+             let approx =
+                 filter_weights.numerical_approximation_i16::<{ crate::support::PRECISION }>(0);
+-            #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++            #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+             {
+                 use crate::neon::{
+                     convolve_horizontal_rgba_neon_rows_4_lb_u16,
+@@ -110,7 +110,7 @@ impl HorizontalFilterPass<u16, f32, 4> for ImageStore<'_, u16, 4> {
+                     }
+                 }
+             }
+-            #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++            #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+             {
+                 use crate::fixed_point_horizontal::{
+                     convolve_row_handler_fixed_point, convolve_row_handler_fixed_point_4,
+@@ -166,11 +166,11 @@ impl HorizontalFilterPass<u16, f32, 4> for ImageStore<'_, u16, 4> {
+                 });
+             }
+         }
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             #[cfg(feature = "rdm")]
+             {
+-                let has_rdm = std::arch::is_aarch64_feature_detected!("rdm");
++                let has_rdm = __craft_rt_detect!("rdm");
+                 if has_rdm {
+                     use crate::neon::{
+                         convolve_horizontal_rgba_neon_rows_4_hb_u16,
+@@ -199,7 +199,7 @@ impl HorizontalFilterPass<u16, f32, 4> for ImageStore<'_, u16, 4> {
+             })
+         }
+ 
+-        #[cfg(not(all(target_arch = "aarch64", feature = "neon")))]
++        #[cfg(not(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")))]
+         {
+             use crate::floating_point_horizontal::{
+                 convolve_row_handler_floating_point, convolve_row_handler_floating_point_4,
+diff --git a/src/factory/rgba_u8.rs b/src/factory/rgba_u8.rs
+index 46fc39f..81509e8 100644
+--- a/src/factory/rgba_u8.rs
++++ b/src/factory/rgba_u8.rs
+@@ -34,7 +34,7 @@ use crate::convolution::{
+ use crate::factory::rgb_u8::vertical_strategy_u8;
+ use crate::filter_weights::*;
+ use crate::handler_provider::{handle_fixed_row_u8, handle_fixed_rows_4_u8};
+-#[cfg(all(target_arch = "aarch64", feature = "neon",))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon",))]
+ use crate::neon::*;
+ use crate::plan::HorizontalFiltering;
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+@@ -72,7 +72,7 @@ impl HorizontalFilterPass<u8, f32, 4> for ImageStore<'_, u8, 4> {
+         #[allow(clippy::type_complexity)]
+         let mut _dispatcher_1_row: fn(&[u8], &mut [u8], &FilterWeights<i16>, u32) =
+             handle_fixed_row_u8::<4>;
+-        #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++        #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+         {
+             match _options.workload_strategy {
+                 crate::WorkloadStrategy::PreferQuality => {
+@@ -81,7 +81,7 @@ impl HorizontalFilterPass<u8, f32, 4> for ImageStore<'_, u8, 4> {
+                 }
+                 crate::WorkloadStrategy::PreferSpeed => {
+                     #[cfg(feature = "rdm")]
+-                    if _scale_factor < 8. && std::arch::is_aarch64_feature_detected!("rdm") {
++                    if _scale_factor < 8. && __craft_rt_detect!("rdm") {
+                         _dispatcher_4_rows = Some(convolve_horizontal_rgba_neon_rows_4_u8_i16);
+                         _dispatcher_1_row = convolve_horizontal_rgba_neon_row_i16;
+                     } else {
+@@ -94,7 +94,7 @@ impl HorizontalFilterPass<u8, f32, 4> for ImageStore<'_, u8, 4> {
+                         _dispatcher_1_row = convolve_horizontal_rgba_neon_row;
+                     }
+                     #[cfg(feature = "nightly_i8mm")]
+-                    if _scale_factor < 10. && std::arch::is_aarch64_feature_detected!("i8mm") {
++                    if _scale_factor < 10. && __craft_rt_detect!("i8mm") {
+                         let _dispatcher_4_rows: Option<
+                             fn(&[u8], usize, &mut [u8], usize, &FilterWeights<i8>, u32),
+                         > = Some(convolve_horizontal_rgba_neon_rows_4_u8_dot);
+diff --git a/src/filter_weights.rs b/src/filter_weights.rs
+index 8c61c68..002546a 100644
+--- a/src/filter_weights.rs
++++ b/src/filter_weights.rs
+@@ -260,7 +260,7 @@ where
+ }
+ 
+ #[derive(Default)]
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ #[cfg(feature = "nightly_f16")]
+ pub(crate) struct WeightFloat16Converter {}
+ 
+@@ -269,7 +269,7 @@ pub(crate) struct WeightFloat16Converter {}
+ use core::f16;
+ 
+ #[cfg(feature = "nightly_f16")]
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ impl WeightsConverter<f16> for WeightFloat16Converter {
+     fn prepare_weights(&self, weights: &FilterWeights<f32>) -> FilterWeights<f16> {
+         use crate::neon::convert_weights_to_f16_fhm;
+diff --git a/src/image_store.rs b/src/image_store.rs
+index f2439fd..683664d 100644
+--- a/src/image_store.rs
++++ b/src/image_store.rs
+@@ -866,14 +866,14 @@ impl AssociateAlpha<u8, 4> for ImageStore<'_, u8, 4> {
+ 
+     #[cfg(not(any(
+         any(target_arch = "x86_64", target_arch = "x86"),
+-        all(target_arch = "aarch64", feature = "neon")
++        all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")
+     )))]
+     fn is_alpha_premultiplication_needed(&self) -> bool {
+         use crate::alpha_check::has_non_constant_cap_alpha_rgba8;
+         has_non_constant_cap_alpha_rgba8(self.projected(), self.width, self.stride())
+     }
+ 
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     fn is_alpha_premultiplication_needed(&self) -> bool {
+         use crate::neon::neon_has_non_constant_cap_alpha_rgba8;
+         neon_has_non_constant_cap_alpha_rgba8(self.projected(), self.width, self.stride())
+@@ -978,14 +978,14 @@ impl AssociateAlpha<u16, 4> for ImageStore<'_, u16, 4> {
+ 
+     #[cfg(not(any(
+         any(target_arch = "x86_64", target_arch = "x86"),
+-        all(target_arch = "aarch64", feature = "neon")
++        all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon")
+     )))]
+     fn is_alpha_premultiplication_needed(&self) -> bool {
+         use crate::alpha_check::has_non_constant_cap_alpha_rgba16;
+         has_non_constant_cap_alpha_rgba16(self.projected(), self.width, self.stride())
+     }
+ 
+-    #[cfg(all(target_arch = "aarch64", feature = "neon"))]
++    #[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+     fn is_alpha_premultiplication_needed(&self) -> bool {
+         use crate::neon::neon_has_non_constant_cap_alpha_rgba16;
+         neon_has_non_constant_cap_alpha_rgba16(self.projected(), self.width, self.stride())
+diff --git a/src/lib.rs b/src/lib.rs
+index 76199d5..8f221d9 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++#![cfg_attr(target_arch = "arm", feature(stdarch_arm_neon_intrinsics, arm_target_feature))]
+ /*
+  * Copyright (c) Radzivon Bartoshyk 05/2024. All rights reserved.
+  *
+@@ -35,7 +36,7 @@
+     clippy::type_complexity
+ )]
+ #![cfg_attr(
+-    all(feature = "nightly_i8mm", target_arch = "aarch64"),
++    all(feature = "nightly_i8mm", any(target_arch = "aarch64", target_arch = "arm")),
+     feature(stdarch_neon_i8mm)
+ )]
+ #![cfg_attr(
+@@ -44,15 +45,35 @@
+ )]
+ #![cfg_attr(feature = "nightly_f16", feature(f16))]
+ #![cfg_attr(
+-    all(feature = "nightly_f16", target_arch = "aarch64"),
++    all(feature = "nightly_f16", any(target_arch = "aarch64", target_arch = "arm")),
+     feature(stdarch_neon_f16)
+ )]
+ #![cfg_attr(docsrs, feature(doc_cfg))]
+ #![cfg_attr(
+-    all(feature = "sve", target_arch = "aarch64"),
++    all(feature = "sve", any(target_arch = "aarch64", target_arch = "arm")),
+     feature(stdarch_aarch64_sve)
+ )]
+ 
++// Craft RT: the aarch64 NEON code also builds for 32-bit Arm (Windows RT), through the neon-a32 shim.
++#[cfg(target_arch = "aarch64")]
++#[allow(unused_imports)]
++pub(crate) use core::arch::aarch64 as __craft_rt_neon;
++#[cfg(target_arch = "arm")]
++#[allow(unused_imports)]
++pub(crate) use neon_a32 as __craft_rt_neon;
++#[cfg(target_arch = "aarch64")]
++#[allow(unused_macros)]
++macro_rules! __craft_rt_detect {
++    ($f:tt) => { std::arch::is_aarch64_feature_detected!($f) };
++}
++#[cfg(target_arch = "arm")]
++#[allow(unused_macros)]
++macro_rules! __craft_rt_detect {
++    ("neon") => { cfg!(target_feature = "neon") };
++    ($f:tt) => { false };
++}
++
++
+ mod alpha_check;
+ #[cfg(feature = "nightly_f16")]
+ mod alpha_handle_f16;
+@@ -82,7 +103,7 @@ mod image_store;
+ mod math;
+ mod mixed_storage;
+ mod mlaf;
+-#[cfg(all(target_arch = "aarch64", feature = "neon"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "neon"))]
+ mod neon;
+ mod plan;
+ mod sampler;
+@@ -94,7 +115,7 @@ mod scaler_f16;
+ #[cfg(all(any(target_arch = "x86_64", target_arch = "x86"), feature = "sse"))]
+ mod sse;
+ mod support;
+-#[cfg(all(target_arch = "aarch64", feature = "sve"))]
++#[cfg(all(any(target_arch = "aarch64", target_arch = "arm"), feature = "sve"))]
+ mod sve2;
+ mod threading_policy;
+ mod validation;
+diff --git a/src/neon/alpha_f16.rs b/src/neon/alpha_f16.rs
+index 102d08e..1e6d026 100644
+--- a/src/neon/alpha_f16.rs
++++ b/src/neon/alpha_f16.rs
+@@ -29,9 +29,9 @@
+ 
+ use crate::alpha_handle_f16::{premultiply_pixel_f16_row, unpremultiply_pixel_f16_row};
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_premultiply_alpha_rgba_row_f16(dst: &mut [f16], src: &[f16]) {
+     unsafe {
+         let mut rem = dst;
+@@ -104,7 +104,7 @@ pub(crate) fn neon_premultiply_alpha_rgba_f16(dst: &mut [f16], src: &[f16]) {
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_unpremultiply_alpha_rgba_row_f16(in_place: &mut [f16]) {
+     unsafe {
+         let mut rem = in_place;
+diff --git a/src/neon/alpha_f16_full.rs b/src/neon/alpha_f16_full.rs
+index 2c82ee7..cc61808 100644
+--- a/src/neon/alpha_f16_full.rs
++++ b/src/neon/alpha_f16_full.rs
+@@ -29,9 +29,9 @@
+ 
+ use crate::alpha_handle_f16::premultiply_pixel_f16_row;
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn neon_premultiply_alpha_rgba_row_f16_full(dst: &mut [f16], src: &[f16]) {
+     let mut rem = dst;
+     let mut src_rem = src;
+@@ -105,7 +105,7 @@ pub(crate) fn neon_premultiply_alpha_rgba_f16_full(dst: &mut [f16], src: &[f16])
+     }
+ }
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn neon_unpremultiply_alpha_rgba_f16_row_full(in_place: &mut [f16]) {
+     let mut rem = in_place;
+ 
+diff --git a/src/neon/alpha_f32.rs b/src/neon/alpha_f32.rs
+index 93bf048..eaf7158 100644
+--- a/src/neon/alpha_f32.rs
++++ b/src/neon/alpha_f32.rs
+@@ -27,9 +27,9 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_premultiply_alpha_rgba_row_f32(dst: &mut [f32], src: &[f32]) {
+     let mut rem = dst;
+     let mut src_rem = src;
+@@ -89,7 +89,7 @@ pub(crate) fn neon_premultiply_alpha_rgba_f32(dst: &mut [f32], src: &[f32]) {
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_unpremultiply_alpha_rgba_f32_row(in_place: &mut [f32]) {
+     let mut rem = in_place;
+ 
+diff --git a/src/neon/alpha_u16.rs b/src/neon/alpha_u16.rs
+index 9eafe7b..13db535 100644
+--- a/src/neon/alpha_u16.rs
++++ b/src/neon/alpha_u16.rs
+@@ -26,7 +26,7 @@
+  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+ fn neon_div_by_1023_n(v: uint32x4_t) -> uint16x4_t {
+@@ -61,7 +61,7 @@ trait NeonPremultiplyExecutor {
+ struct NeonPremultiplyExecutorDefault<const BIT_DEPTH: usize> {}
+ 
+ impl<const BIT_DEPTH: usize> NeonPremultiplyExecutor for NeonPremultiplyExecutorDefault<BIT_DEPTH> {
+-    #[target_feature(enable = "neon")]
++    #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+     unsafe fn premultiply(&self, dst: &mut [u16], src: &[u16], bit_depth: usize) {
+         assert_ne!(bit_depth, 0, "Something goes wrong!");
+         assert!((1..=16).contains(&bit_depth));
+@@ -177,7 +177,7 @@ impl<const BIT_DEPTH: usize> NeonPremultiplyExecutor for NeonPremultiplyExecutor
+ struct NeonPremultiplyExecutorAnyBitDepth {}
+ 
+ impl NeonPremultiplyExecutor for NeonPremultiplyExecutorAnyBitDepth {
+-    #[target_feature(enable = "neon")]
++    #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+     unsafe fn premultiply(&self, dst: &mut [u16], src: &[u16], bit_depth: usize) {
+         assert_ne!(bit_depth, 0, "Something goes wrong!");
+         assert!((1..=16).contains(&bit_depth));
+@@ -251,7 +251,7 @@ impl NeonPremultiplyExecutor for NeonPremultiplyExecutorAnyBitDepth {
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_premultiply_alpha_rgba_row_u16(dst: &mut [u16], src: &[u16], bit_depth: usize) {
+     assert_ne!(bit_depth, 0, "Something goes wrong!");
+ 
+@@ -287,7 +287,7 @@ fn neon_premultiply_alpha_rgba_row_u16(dst: &mut [u16], src: &[u16], bit_depth:
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_pa_dispatch(
+     dst: &mut [u16],
+     src: &[u16],
+@@ -311,7 +311,7 @@ trait DisassociateAlpha {
+ struct NeonDisassociateAlpha {}
+ 
+ impl DisassociateAlpha for NeonDisassociateAlpha {
+-    #[target_feature(enable = "neon")]
++    #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+     unsafe fn disassociate(&self, in_place: &mut [u16], bit_depth: usize) {
+         let max_colors = (1u32 << bit_depth) - 1;
+ 
+diff --git a/src/neon/alpha_u8.rs b/src/neon/alpha_u8.rs
+index f40631f..e3693c0 100644
+--- a/src/neon/alpha_u8.rs
++++ b/src/neon/alpha_u8.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::WorkloadStrategy;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+ pub fn neon_div_by_255_n(v: uint16x8_t) -> uint8x8_t {
+@@ -45,7 +45,7 @@ macro_rules! premultiply_vec {
+     }};
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn neon_premultiply_alpha_rgba_impl_row(dst: &mut [u8], src: &[u8]) {
+     let mut rem = dst;
+     let mut src_rem = src;
+@@ -142,7 +142,7 @@ struct NeonDisassociateAlpha {}
+ struct NeonDisassociateAlphaFast {}
+ 
+ impl DisassociateAlpha for NeonDisassociateAlpha {
+-    #[target_feature(enable = "neon")]
++    #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+     unsafe fn disassociate(&self, in_place: &mut [u8]) {
+         let mut rem = in_place;
+ 
+@@ -243,7 +243,7 @@ impl DisassociateAlpha for NeonDisassociateAlpha {
+ 
+ #[cfg(feature = "rdm")]
+ impl DisassociateAlpha for NeonDisassociateAlphaFast {
+-    #[target_feature(enable = "rdm")]
++    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+     unsafe fn disassociate(&self, in_place: &mut [u8]) {
+         let mut rem = in_place;
+ 
+@@ -345,7 +345,7 @@ fn neon_unpremultiply_alpha_rgba_impl_row(in_place: &mut [u8]) {
+ }
+ 
+ #[cfg(feature = "rdm")]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn neon_unpremultiply_alpha_rgba_impl_row_rdm(in_place: &mut [u8]) {
+     neon_dis_dispatch(in_place, NeonDisassociateAlphaFast::default());
+ }
+@@ -355,7 +355,7 @@ pub(crate) fn neon_unpremultiply_alpha_rgba(in_place: &mut [u8], _strategy: Work
+     #[cfg(feature = "rdm")]
+     {
+         if _strategy == WorkloadStrategy::PreferSpeed
+-            && std::arch::is_aarch64_feature_detected!("rdm")
++            && __craft_rt_detect!("rdm")
+         {
+             _executor = neon_unpremultiply_alpha_rgba_impl_row_rdm;
+         }
+diff --git a/src/neon/cbcr8.rs b/src/neon/cbcr8.rs
+index 2308114..464ff0b 100644
+--- a/src/neon/cbcr8.rs
++++ b/src/neon/cbcr8.rs
+@@ -28,22 +28,22 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn u8x8_to_i16x8(v: uint8x8_t) -> int16x8_t {
+     vreinterpretq_s16_u16(vmovl_u8(v))
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn u8x8_hi_to_i16x8(v: uint8x16_t) -> int16x8_t {
+     vreinterpretq_s16_u16(vmovl_high_u8(v))
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn accumulate_8_horiz(store: int32x4_t, ptr: &[u8], w0: int16x8_t, w1: int16x8_t) -> int32x4_t {
+     let pixels = unsafe { vld1q_u8(ptr.as_ptr()) };
+     let lo = u8x8_to_i16x8(vget_low_u8(pixels));
+@@ -57,7 +57,7 @@ fn accumulate_8_horiz(store: int32x4_t, ptr: &[u8], w0: int16x8_t, w1: int16x8_t
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn accumulate_4_horiz(store: int32x4_t, ptr: &[u8], w: int16x8_t) -> int32x4_t {
+     let pixels = unsafe { vld1_u8(ptr.as_ptr()) };
+     let lo = u8x8_to_i16x8(pixels);
+@@ -67,7 +67,7 @@ fn accumulate_4_horiz(store: int32x4_t, ptr: &[u8], w: int16x8_t) -> int32x4_t {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn accumulate_1_horiz(store: int32x4_t, ptr: &[u8], w: int16x8_t) -> int32x4_t {
+     unsafe {
+         let raw = vld1_lane_u16::<0>(ptr.as_ptr().cast(), vdup_n_u16(0));
+@@ -77,7 +77,7 @@ fn accumulate_1_horiz(store: int32x4_t, ptr: &[u8], w: int16x8_t) -> int32x4_t {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn store_cbcr<const PRECISION: i32>(ptr: &mut [u8; 2], lo: int32x4_t) {
+     unsafe {
+         let uz = vextq_s32::<2>(lo, lo);
+@@ -108,7 +108,7 @@ pub(crate) fn convolve_horizontal_cbcr_neon_rows_4_u8(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_cbcr_neon_rows_4_u8_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -219,7 +219,7 @@ pub(crate) fn convolve_horizontal_cbcr_neon_row(
+     unsafe { convolve_horizontal_cbcr_neon_row_impl(src, dst, filter_weights) }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_cbcr_neon_row_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/cbcr8_dot.rs b/src/neon/cbcr8_dot.rs
+index cdea5f2..3c64f9b 100644
+--- a/src/neon/cbcr8_dot.rs
++++ b/src/neon/cbcr8_dot.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+ unsafe fn ld1(src: &[u8]) -> uint8x16_t {
+@@ -82,7 +82,7 @@ pub(crate) fn convolve_horizontal_cbcr_neon_rows_dot_4_u8(
+     }
+ }
+ 
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_cbcr_neon_rows_4_u8_impl_dot(
+     src: &[u8],
+     src_stride: usize,
+@@ -246,7 +246,7 @@ pub fn convolve_horizontal_cbcr_neon_dot_row(
+     }
+ }
+ 
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_cbcr_neon_dot_row_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/cbcr8_rdm.rs b/src/neon/cbcr8_rdm.rs
+index 17afe20..034098f 100644
+--- a/src/neon/cbcr8_rdm.rs
++++ b/src/neon/cbcr8_rdm.rs
+@@ -28,11 +28,11 @@
+  */
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{expand8_high_to_14, expand8_to_14};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_8_horiz(store: int16x8_t, ptr: *const u8, w0: int16x8_t, w1: int16x8_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors = vld1q_u8(ptr);
+@@ -45,7 +45,7 @@ fn accumulate_8_horiz(store: int16x8_t, ptr: *const u8, w0: int16x8_t, w1: int16
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_4_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors = vld1_u8(ptr);
+@@ -56,7 +56,7 @@ fn accumulate_4_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> i
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_1_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors =
+@@ -97,7 +97,7 @@ pub(crate) fn convolve_horizontal_cbcr_neon_rows_rdm_4_u8(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_cbcr_neon_rows_4_u8_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -252,7 +252,7 @@ pub fn convolve_horizontal_cbcr_neon_rdm_row(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_cbcr_neon_rdm_row_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/cbcr_u16.rs b/src/neon/cbcr_u16.rs
+index b00878c..f215e55 100644
+--- a/src/neon/cbcr_u16.rs
++++ b/src/neon/cbcr_u16.rs
+@@ -28,10 +28,10 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn load_ga_1_f32(start_x: usize, src: &[u16]) -> float32x4_t {
+     const CN: usize = 2;
+     let src_ptr = unsafe { src.get_unchecked((start_x * CN)..) };
+@@ -42,7 +42,7 @@ fn load_ga_1_f32(start_x: usize, src: &[u16]) -> float32x4_t {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn load_ga_2_f32(start_x: usize, src: &[u16]) -> float32x4_t {
+     const CN: usize = 2;
+     let src_ptr = unsafe { src.get_unchecked((start_x * CN)..) };
+@@ -52,7 +52,7 @@ fn load_ga_2_f32(start_x: usize, src: &[u16]) -> float32x4_t {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn load_ga_4_f32(start_x: usize, src: &[u16]) -> (float32x4_t, float32x4_t) {
+     const CN: usize = 2;
+     let src_ptr = unsafe { src.get_unchecked((start_x * CN)..) };
+@@ -63,7 +63,7 @@ fn load_ga_4_f32(start_x: usize, src: &[u16]) -> (float32x4_t, float32x4_t) {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn vadd_f32_lo_hi(q: float32x4_t) -> float32x4_t {
+     let hi = vextq_f32::<2>(q, q);
+     vaddq_f32(q, hi)
+@@ -142,13 +142,13 @@ unsafe fn load_weights_2(ptr: *const f32) -> float32x2_t {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn load_weight_1(ptr: *const f32) -> float32x2_t {
+     unsafe { vld1_dup_f32(ptr) }
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn store_cbcr(dst: &mut [u16; 2], store: float32x4_t, v_max: float32x4_t) {
+     let clamped = vmaxq_f32(vminq_f32(store, v_max), vdupq_n_f32(0.0));
+     let u32x4 = vcvtaq_u32_f32(clamped);
+diff --git a/src/neon/cbcr_u16_lb.rs b/src/neon/cbcr_u16_lb.rs
+index f78785d..b4794e7 100644
+--- a/src/neon/cbcr_u16_lb.rs
++++ b/src/neon/cbcr_u16_lb.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+@@ -56,7 +56,7 @@ fn ga_horiz_2(start_x: usize, src: &[u16], w0: int16x4_t, store: int32x4_t) -> i
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn vadd_s16_p_lo_hi(q: int32x4_t) -> int32x4_t {
+     let qz = vextq_s32::<2>(q, q);
+     vaddq_s32(q, qz)
+diff --git a/src/neon/check_alpha.rs b/src/neon/check_alpha.rs
+index eef365c..5db62bd 100644
+--- a/src/neon/check_alpha.rs
++++ b/src/neon/check_alpha.rs
+@@ -26,7 +26,7 @@
+  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ /// Checks if image has constant alpha by xor rows
+ pub(crate) fn neon_has_non_constant_cap_alpha_rgba8(
+diff --git a/src/neon/convolve_f16.rs b/src/neon/convolve_f16.rs
+index 90711eb..52beaca 100644
+--- a/src/neon/convolve_f16.rs
++++ b/src/neon/convolve_f16.rs
+@@ -29,7 +29,7 @@
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::prefer_vfmaq_f32;
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ pub(crate) fn convolve_vertical_part_neon_8_f16<const USE_BLENDING: bool>(
+diff --git a/src/neon/plane_f32.rs b/src/neon/plane_f32.rs
+index 5714b77..c2baf77 100644
+--- a/src/neon/plane_f32.rs
++++ b/src/neon/plane_f32.rs
+@@ -29,7 +29,7 @@
+ 
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{prefer_vfmaq_f32, xvld1q_f32_x2, xvld1q_f32_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ fn conv_horiz_plane_16_f32(
+diff --git a/src/neon/plane_f32_f64.rs b/src/neon/plane_f32_f64.rs
+index 00cd92e..f07b1dc 100644
+--- a/src/neon/plane_f32_f64.rs
++++ b/src/neon/plane_f32_f64.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn convolve_horizontal_plane_neon_row_one_f32_f64(
+     src: &[f32],
+diff --git a/src/neon/plane_s16_hb.rs b/src/neon/plane_s16_hb.rs
+index 015a1e7..bf976a5 100644
+--- a/src/neon/plane_s16_hb.rs
++++ b/src/neon/plane_s16_hb.rs
+@@ -27,11 +27,11 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_1_s16(start_x: usize, src: &[i16], w0: int32x4_t, store: int32x4_t) -> int32x4_t {
+     unsafe {
+         const CN: usize = 1;
+@@ -44,7 +44,7 @@ fn conv_horiz_1_s16(start_x: usize, src: &[i16], w0: int32x4_t, store: int32x4_t
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_2_s16(start_x: usize, src: &[i16], w0: int32x4_t, store: int32x4_t) -> int32x4_t {
+     unsafe {
+         const CN: usize = 1;
+@@ -56,7 +56,7 @@ fn conv_horiz_2_s16(start_x: usize, src: &[i16], w0: int32x4_t, store: int32x4_t
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_4_s16(
+     start_x: usize,
+     src: &[i16],
+@@ -73,7 +73,7 @@ fn conv_horiz_4_s16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_8_s16(
+     start_x: usize,
+     src: &[i16],
+@@ -109,7 +109,7 @@ pub(crate) fn convolve_horizontal_plane_neon_rows_4_hb_s16(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_plane_neon_rows_4_hb_s16_impl(
+     src: &[i16],
+     src_stride: usize,
+@@ -227,7 +227,7 @@ pub(crate) fn convolve_horizontal_plane_neon_s16_hb_row(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_plane_neon_s16_hb_impl(
+     src: &[i16],
+     dst: &mut [i16],
+diff --git a/src/neon/plane_s16_lb.rs b/src/neon/plane_s16_lb.rs
+index 03de3a5..dcd9d78 100644
+--- a/src/neon/plane_s16_lb.rs
++++ b/src/neon/plane_s16_lb.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/plane_u16.rs b/src/neon/plane_u16.rs
+index c5c85d5..08189a2 100644
+--- a/src/neon/plane_u16.rs
++++ b/src/neon/plane_u16.rs
+@@ -27,11 +27,11 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_1_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -49,7 +49,7 @@ fn conv_horiz_1_u16_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_2_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -67,7 +67,7 @@ fn conv_horiz_2_u16_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_4_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -85,7 +85,7 @@ fn conv_horiz_4_u16_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_8_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -123,7 +123,7 @@ pub(crate) fn convolve_horizontal_plane_neon_rows_4_f32_u16(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_plane_neon_rows_4_f32_impl(
+     src: &[u16],
+     src_stride: usize,
+@@ -240,7 +240,7 @@ pub(crate) fn convolve_horizontal_plane_neon_f32_u16_row(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_plane_neon_f32_u16_impl(
+     src: &[u16],
+     dst: &mut [u16],
+diff --git a/src/neon/plane_u16_hb.rs b/src/neon/plane_u16_hb.rs
+index 396c2b9..d303306 100644
+--- a/src/neon/plane_u16_hb.rs
++++ b/src/neon/plane_u16_hb.rs
+@@ -27,11 +27,11 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_1_u16(start_x: usize, src: &[u16], w0: int32x4_t, store: int32x4_t) -> int32x4_t {
+     unsafe {
+         const CN: usize = 1;
+@@ -44,7 +44,7 @@ fn conv_horiz_1_u16(start_x: usize, src: &[u16], w0: int32x4_t, store: int32x4_t
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_2_u16(start_x: usize, src: &[u16], w0: int32x4_t, store: int32x4_t) -> int32x4_t {
+     unsafe {
+         const CN: usize = 1;
+@@ -58,7 +58,7 @@ fn conv_horiz_2_u16(start_x: usize, src: &[u16], w0: int32x4_t, store: int32x4_t
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_4_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -77,7 +77,7 @@ fn conv_horiz_4_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_8_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -123,7 +123,7 @@ pub(crate) fn convolve_horizontal_plane_neon_rows_4_hb_u16(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_plane_neon_rows_4_hb_impl(
+     src: &[u16],
+     src_stride: usize,
+@@ -240,7 +240,7 @@ pub(crate) fn convolve_horizontal_plane_neon_u16_hb_row(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_plane_neon_u16_hb_impl(
+     src: &[u16],
+     dst: &mut [u16],
+diff --git a/src/neon/plane_u16_lb.rs b/src/neon/plane_u16_lb.rs
+index ff1214a..61edda0 100644
+--- a/src/neon/plane_u16_lb.rs
++++ b/src/neon/plane_u16_lb.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/plane_u8.rs b/src/neon/plane_u8.rs
+index 242978f..e41a956 100644
+--- a/src/neon/plane_u8.rs
++++ b/src/neon/plane_u8.rs
+@@ -29,7 +29,7 @@
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{vxmlal_high_s16, vxmlal_s16, xvld1q_s16_x2};
+ use crate::support::PRECISION;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/plane_u8_rdm.rs b/src/neon/plane_u8_rdm.rs
+index 4d92176..d63f2b6 100644
+--- a/src/neon/plane_u8_rdm.rs
++++ b/src/neon/plane_u8_rdm.rs
+@@ -30,10 +30,10 @@ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{
+     expand8_high_to_14, expand8_to_14, xvld1q_s16_x2, xvld1q_s16_x4, xvld1q_u8_x2,
+ };
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_32_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8x4_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors = xvld1q_u8_x2(ptr);
+@@ -49,7 +49,7 @@ fn accumulate_32_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8x4_t) -
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_16_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8x2_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors = vld1q_u8(ptr);
+@@ -61,7 +61,7 @@ fn accumulate_16_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8x2_t) -
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_8_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors = vld1_u8(ptr);
+@@ -71,7 +71,7 @@ fn accumulate_8_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> i
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_4_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors =
+@@ -82,7 +82,7 @@ fn accumulate_4_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> i
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn accumulate_1_horiz(store: int16x8_t, ptr: *const u8, weights: int16x8_t) -> int16x8_t {
+     unsafe {
+         let pixel_colors = vld1_lane_u8::<0>(ptr, vdup_n_u8(0));
+@@ -110,7 +110,7 @@ pub(crate) fn convolve_horizontal_plane_neon_rows_rdm_4_u8(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_plane_neon_rows_4_u8_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -294,7 +294,7 @@ pub fn convolve_horizontal_plane_neon_rdm_row(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_plane_neon_rdm_row_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/rgb_f16.rs b/src/neon/rgb_f16.rs
+index 3d73488..59fd73e 100644
+--- a/src/neon/rgb_f16.rs
++++ b/src/neon/rgb_f16.rs
+@@ -30,10 +30,10 @@
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{prefer_vfmaq_f32, prefer_vfmaq_lane_f32, prefer_vfmaq_laneq_f32};
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn write_rgb_f16(store: float32x4_t, dest_ptr: &mut [f16; 3]) {
+     let cvt = vreinterpret_u16_f16(vcvt_f16_f32(store));
+     unsafe {
+@@ -146,7 +146,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rows_4_f16(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_rgb_neon_rows_4_f16_impl(
+     src: &[f16],
+     src_stride: usize,
+@@ -244,7 +244,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_row_one_f16(
+     unsafe { convolve_horizontal_rgb_neon_row_one_f16_impl(src, dst, filter_weights) }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_rgb_neon_row_one_f16_impl(
+     src: &[f16],
+     dst: &mut [f16],
+diff --git a/src/neon/rgb_f16_fhm.rs b/src/neon/rgb_f16_fhm.rs
+index 0cf661a..41ec4ee 100644
+--- a/src/neon/rgb_f16_fhm.rs
++++ b/src/neon/rgb_f16_fhm.rs
+@@ -29,10 +29,10 @@
+ 
+ use crate::filter_weights::FilterWeights;
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn write_rgb_f16(store: float32x4_t, dest_ptr: &mut [f16; 3]) {
+     let cvt = vreinterpret_u16_f16(vcvt_f16_f32(store));
+     unsafe {
+@@ -43,7 +43,7 @@ fn write_rgb_f16(store: float32x4_t, dest_ptr: &mut [f16; 3]) {
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon,fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_4_rgb_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -80,7 +80,7 @@ fn conv_horiz_4_rgb_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon,fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_2_rgb_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -109,7 +109,7 @@ fn conv_horiz_2_rgb_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon,fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_1_rgb_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -148,7 +148,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rows_4_f16_fhm(
+     }
+ }
+ 
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_rows_4_f16_impl(
+     src: &[f16],
+     src_stride: usize,
+@@ -248,7 +248,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_row_one_f16_fhm(
+     unsafe { convolve_horizontal_rgb_neon_row_one_f16_impl(src, dst, filter_weights) }
+ }
+ 
+-#[target_feature(enable = "fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_row_one_f16_impl(
+     src: &[f16],
+     dst: &mut [f16],
+diff --git a/src/neon/rgb_f16_full.rs b/src/neon/rgb_f16_full.rs
+index 674673b..c387d25 100644
+--- a/src/neon/rgb_f16_full.rs
++++ b/src/neon/rgb_f16_full.rs
+@@ -27,14 +27,14 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ use core::f16;
+ 
+ use crate::filter_weights::FilterWeights;
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn write_rgb_f16(store: float16x4_t, dest_ptr: &mut [f16; 3]) {
+     let cvt = vreinterpret_u16_f16(store);
+     unsafe {
+@@ -45,7 +45,7 @@ fn write_rgb_f16(store: float16x4_t, dest_ptr: &mut [f16; 3]) {
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_4_rgb_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -80,7 +80,7 @@ fn conv_horiz_4_rgb_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_2_rgb_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -109,7 +109,7 @@ fn conv_horiz_2_rgb_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_1_rgb_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -148,7 +148,7 @@ pub(crate) fn xconvolve_horizontal_rgb_neon_rows_4_f16(
+     }
+ }
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn xconvolve_horizontal_rgb_neon_rows_4_f16_impl(
+     filter_weights: &FilterWeights<f32>,
+     src: &[f16],
+@@ -248,7 +248,7 @@ pub(crate) fn xconvolve_horizontal_rgb_neon_row_one_f16(
+     }
+ }
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn xconvolve_horizontal_rgb_neon_row_one_f16_impl(
+     filter_weights: &FilterWeights<f32>,
+     src: &[f16],
+diff --git a/src/neon/rgb_f32.rs b/src/neon/rgb_f32.rs
+index 1679987..807fbd6 100644
+--- a/src/neon/rgb_f32.rs
++++ b/src/neon/rgb_f32.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::prefer_vfmaq_laneq_f32;
+@@ -41,7 +41,7 @@ macro_rules! write_rgb_f32 {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_4_rgb_f32(
+     start_x: usize,
+     src: &[f32],
+@@ -62,7 +62,7 @@ fn conv_horiz_4_rgb_f32(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_2_rgb_f32(
+     start_x: usize,
+     src: &[f32],
+@@ -80,7 +80,7 @@ fn conv_horiz_2_rgb_f32(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_1_rgb_f32(
+     start_x: usize,
+     src: &[f32],
+diff --git a/src/neon/rgb_f32_f64.rs b/src/neon/rgb_f32_f64.rs
+index 0aebee6..2d34151 100644
+--- a/src/neon/rgb_f32_f64.rs
++++ b/src/neon/rgb_f32_f64.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ macro_rules! store_rgb {
+     ($store: expr, $dest_ptr: expr) => {{
+diff --git a/src/neon/rgb_u16.rs b/src/neon/rgb_u16.rs
+index f9a6bda..ac398cf 100644
+--- a/src/neon/rgb_u16.rs
++++ b/src/neon/rgb_u16.rs
+@@ -27,11 +27,11 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_rgba_1_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -50,7 +50,7 @@ fn conv_horiz_rgba_1_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_rgba_2_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -74,7 +74,7 @@ fn conv_horiz_rgba_2_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_rgba_4_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -108,7 +108,7 @@ fn set_pixel(ptr: &mut [u16], pixel: uint16x4_t) {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn store_f32_to_u16(store: float32x4_t, v_max_colors: uint16x4_t) -> uint16x4_t {
+     let rounded = vcvtaq_u32_f32(store);
+     let narrow = vqmovn_u32(rounded);
+@@ -135,7 +135,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rows_4_u16_f32(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_rgb_neon_rows_4_hb_impl(
+     src: &[u16],
+     src_stride: usize,
+@@ -236,7 +236,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_u16_row_f32(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_rgb_neon_u16_hb_impl(
+     src: &[u16],
+     dst: &mut [u16],
+diff --git a/src/neon/rgb_u16_hb.rs b/src/neon/rgb_u16_hb.rs
+index b93cc4a..b2c5108 100644
+--- a/src/neon/rgb_u16_hb.rs
++++ b/src/neon/rgb_u16_hb.rs
+@@ -27,11 +27,11 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_1_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -53,7 +53,7 @@ fn conv_horiz_rgba_1_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_2_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -80,7 +80,7 @@ fn conv_horiz_rgba_2_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_4_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -146,7 +146,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rows_4_hb_u16(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_rows_4_hb_impl(
+     src: &[u16],
+     src_stride: usize,
+@@ -258,7 +258,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_u16_hb_row(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_u16_hb_impl(
+     src: &[u16],
+     dst: &mut [u16],
+diff --git a/src/neon/rgb_u16_lb.rs b/src/neon/rgb_u16_lb.rs
+index 806fb1f..3bd2609 100644
+--- a/src/neon/rgb_u16_lb.rs
++++ b/src/neon/rgb_u16_lb.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/rgb_u8.rs b/src/neon/rgb_u8.rs
+index 4df932b..3dceee9 100644
+--- a/src/neon/rgb_u8.rs
++++ b/src/neon/rgb_u8.rs
+@@ -30,7 +30,7 @@
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{load_3b_as_u16x4, vxmlal_high_lane_s16, vxmlal_lane_s16, vxmlal_s16};
+ use crate::support::PRECISION;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/rgb_u8_dot.rs b/src/neon/rgb_u8_dot.rs
+index ea318c1..6634d23 100644
+--- a/src/neon/rgb_u8_dot.rs
++++ b/src/neon/rgb_u8_dot.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ fn write_accumulator_u8(store: int32x4_t, dst: &mut [u8]) {
+@@ -91,7 +91,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rows_4_dot(
+     }
+ }
+ 
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_rows_4_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -214,7 +214,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_row_one_dot(
+     }
+ }
+ 
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_row_one_impl_dot(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/rgb_u8_sqrdml.rs b/src/neon/rgb_u8_sqrdml.rs
+index 5ab39f3..780cc87 100644
+--- a/src/neon/rgb_u8_sqrdml.rs
++++ b/src/neon/rgb_u8_sqrdml.rs
+@@ -29,11 +29,11 @@
+ 
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::load_3b_as_u8x16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgb_4(
+     start_x: usize,
+     src: &[u8],
+@@ -63,7 +63,7 @@ fn conv_horiz_rgb_4(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgb_2(
+     start_x: usize,
+     src: &[u8],
+@@ -89,7 +89,7 @@ fn conv_horiz_rgb_2(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_hor_rgb_1(
+     start_x: usize,
+     src: &[u8],
+@@ -139,7 +139,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rdm_rows_4(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_rdm_rows_4_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -264,7 +264,7 @@ pub(crate) fn convolve_horizontal_rgb_neon_rdm_row_one(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_row_rdm_one_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/rgba_f16.rs b/src/neon/rgba_f16.rs
+index 7ee9708..c4044aa 100644
+--- a/src/neon/rgba_f16.rs
++++ b/src/neon/rgba_f16.rs
+@@ -33,7 +33,7 @@ use crate::neon::utils::{
+     xvld1q_u16_x4,
+ };
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/rgba_f16_fhm.rs b/src/neon/rgba_f16_fhm.rs
+index 13a5112..24b6123 100644
+--- a/src/neon/rgba_f16_fhm.rs
++++ b/src/neon/rgba_f16_fhm.rs
+@@ -30,11 +30,11 @@
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{xvld1q_u16_x2, xvld1q_u16_x4};
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_8_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -60,7 +60,7 @@ fn conv_horiz_rgba_8_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_4_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -82,7 +82,7 @@ fn conv_horiz_rgba_4_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_2_f32(
+     start_x: usize,
+     src: &[f16],
+@@ -102,7 +102,7 @@ fn conv_horiz_rgba_2_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_1_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -130,7 +130,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_row_one_f16_fhm(
+     unsafe { convolve_horizontal_rgba_neon_row_one_f16_impl(filter_weights, src, dst) }
+ }
+ 
+-#[target_feature(enable = "fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_row_one_f16_impl(
+     filter_weights: &FilterWeights<f16>,
+     src: &[f16],
+@@ -202,7 +202,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_rows_4_f16_fhm(
+     }
+ }
+ 
+-#[target_feature(enable = "fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_rows_4_f16_impl(
+     filter_weights: &FilterWeights<f16>,
+     src: &[f16],
+diff --git a/src/neon/rgba_f16_full.rs b/src/neon/rgba_f16_full.rs
+index a852d55..ed1d29d 100644
+--- a/src/neon/rgba_f16_full.rs
++++ b/src/neon/rgba_f16_full.rs
+@@ -30,11 +30,11 @@
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::xvld1q_f32_x2;
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_8_rgba_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -93,7 +93,7 @@ fn conv_horiz_8_rgba_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_4_rgba_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -131,7 +131,7 @@ fn conv_horiz_4_rgba_f16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_2_f32(
+     start_x: usize,
+     src: &[f16],
+@@ -151,7 +151,7 @@ fn conv_horiz_rgba_2_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_1_f16(
+     start_x: usize,
+     src: &[f16],
+@@ -177,7 +177,7 @@ pub(crate) fn xconvolve_horizontal_rgba_neon_row_one_f16(
+     }
+ }
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn xconvolve_horizontal_rgba_neon_row_one_f16_impl(
+     filter_weights: &FilterWeights<f32>,
+     src: &[f16],
+@@ -249,7 +249,7 @@ pub(crate) fn xconvolve_horizontal_rgba_neon_rows_4_f16(
+     }
+ }
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn xconvolve_horizontal_rgba_neon_rows_4_f16_impl(
+     filter_weights: &FilterWeights<f32>,
+     src: &[f16],
+diff --git a/src/neon/rgba_f32.rs b/src/neon/rgba_f32.rs
+index 7cc5192..7e16642 100644
+--- a/src/neon/rgba_f32.rs
++++ b/src/neon/rgba_f32.rs
+@@ -30,7 +30,7 @@
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{prefer_vfmaq_f32, prefer_vfmaq_laneq_f32, xvld1q_f32_x2};
+ use crate::neon::utils::{prefer_vfmaq_lane_f32, xvld1q_f32_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ macro_rules! conv_horiz_rgba_8_f32 {
+     ($start_x: expr, $src: expr, $weights1: expr, $weights2: expr, $store: expr) => {{
+diff --git a/src/neon/rgba_f32_f64.rs b/src/neon/rgba_f32_f64.rs
+index e837f4d..bc6a28a 100644
+--- a/src/neon/rgba_f32_f64.rs
++++ b/src/neon/rgba_f32_f64.rs
+@@ -29,7 +29,7 @@
+ 
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{xvld1q_f32_x2, xvld1q_f32_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn convolve_horizontal_rgba_neon_row_one_f32_f64(
+     src: &[f32],
+diff --git a/src/neon/rgba_u16.rs b/src/neon/rgba_u16.rs
+index 729ac43..853c770 100644
+--- a/src/neon/rgba_u16.rs
++++ b/src/neon/rgba_u16.rs
+@@ -28,11 +28,11 @@
+  */
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{xvld1q_u16_x2, xvld1q_u16_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_rgba_1_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -50,7 +50,7 @@ fn conv_horiz_rgba_1_u16_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_rgba_2_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -71,7 +71,7 @@ fn conv_horiz_rgba_2_u16_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn conv_horiz_rgba_4_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -97,7 +97,7 @@ fn conv_horiz_rgba_4_u16_f32(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ unsafe fn conv_horiz_rgba_8_u16_f32(
+     start_x: usize,
+     src: &[u16],
+@@ -149,7 +149,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_rows_4_f32_u16(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_rgba_neon_rows_4_f32_impl(
+     src: &[u16],
+     src_stride: usize,
+@@ -270,7 +270,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_f32_u16_row(
+     }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_horizontal_rgba_neon_f32_u16_impl(
+     src: &[u16],
+     dst: &mut [u16],
+diff --git a/src/neon/rgba_u16_hb.rs b/src/neon/rgba_u16_hb.rs
+index 8fa340f..4903a70 100644
+--- a/src/neon/rgba_u16_hb.rs
++++ b/src/neon/rgba_u16_hb.rs
+@@ -28,11 +28,11 @@
+  */
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{xvld1q_u16_x2, xvld1q_u16_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_1_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -50,7 +50,7 @@ fn conv_horiz_rgba_1_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_2_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -79,7 +79,7 @@ fn conv_horiz_rgba_2_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_4_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -120,7 +120,7 @@ fn conv_horiz_rgba_4_u16(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_8_u16(
+     start_x: usize,
+     src: &[u16],
+@@ -203,7 +203,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_rows_4_hb_u16(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_rows_4_hb_impl(
+     src: &[u16],
+     src_stride: usize,
+@@ -329,7 +329,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_u16_hb_row(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_u16_hb_impl(
+     src: &[u16],
+     dst: &mut [u16],
+diff --git a/src/neon/rgba_u16_lb.rs b/src/neon/rgba_u16_lb.rs
+index b8ff2c8..db00090 100644
+--- a/src/neon/rgba_u16_lb.rs
++++ b/src/neon/rgba_u16_lb.rs
+@@ -28,7 +28,7 @@
+  */
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{xvld1q_u16_x2, xvld1q_u16_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/rgba_u8.rs b/src/neon/rgba_u8.rs
+index 114289e..2d919b7 100644
+--- a/src/neon/rgba_u8.rs
++++ b/src/neon/rgba_u8.rs
+@@ -32,7 +32,7 @@ use crate::neon::utils::{
+     load_4b_as_u16x4, vxmlal_high_lane_s16, vxmlal_high_laneq_s16, vxmlal_lane_s16,
+     vxmlal_laneq_s16, vxmlal_s16, xvld1q_u8_x2,
+ };
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline(always)]
+diff --git a/src/neon/rgba_u8_dot.rs b/src/neon/rgba_u8_dot.rs
+index 9a5f10c..c3136e3 100644
+--- a/src/neon/rgba_u8_dot.rs
++++ b/src/neon/rgba_u8_dot.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ pub(crate) unsafe fn load_4b_as_u8x16(src_ptr: &[u8]) -> uint8x16_t {
+@@ -59,7 +59,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_rows_4_u8_dot(
+     }
+ }
+ 
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_rows_4_u8_impl_dot(
+     src: &[u8],
+     src_stride: usize,
+@@ -310,7 +310,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_row_dot(
+     }
+ }
+ 
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_row_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/rgba_u8_rdm.rs b/src/neon/rgba_u8_rdm.rs
+index 5e01078..b7b9a6b 100644
+--- a/src/neon/rgba_u8_rdm.rs
++++ b/src/neon/rgba_u8_rdm.rs
+@@ -29,11 +29,11 @@
+ 
+ use crate::filter_weights::FilterWeights;
+ use crate::neon::utils::{expand8_high_to_14, expand8_to_14, load_4b_as_u8x8, xvld1q_u8_x2};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_8_u8_i16<const SCALE: i32>(
+     start_x: usize,
+     src: &[u8],
+@@ -63,7 +63,7 @@ fn conv_horiz_rgba_8_u8_i16<const SCALE: i32>(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_2_u8_i16<const SCALE: i32>(
+     start_x: usize,
+     src: &[u8],
+@@ -82,7 +82,7 @@ fn conv_horiz_rgba_2_u8_i16<const SCALE: i32>(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_4_u8_i16<const SCALE: i32>(
+     start_x: usize,
+     src: &[u8],
+@@ -106,7 +106,7 @@ fn conv_horiz_rgba_4_u8_i16<const SCALE: i32>(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn conv_horiz_rgba_1_u8_i16<const SCALE: i32>(
+     start_x: usize,
+     src: &[u8],
+@@ -151,7 +151,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_rows_4_u8_i16(
+ ///
+ /// # Safety
+ /// - Check `rdm` availability before the call.
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_rows_4_u8_i16_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -343,7 +343,7 @@ pub(crate) fn convolve_horizontal_rgba_neon_row_i16(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgba_neon_row_i16_impl(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/neon/utils.rs b/src/neon/utils.rs
+index 13ef050..79557c6 100644
+--- a/src/neon/utils.rs
++++ b/src/neon/utils.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ #[cfg(feature = "rdm")]
+diff --git a/src/neon/vertical_f16.rs b/src/neon/vertical_f16.rs
+index 009d986..d048151 100644
+--- a/src/neon/vertical_f16.rs
++++ b/src/neon/vertical_f16.rs
+@@ -30,7 +30,7 @@ use crate::filter_weights::FilterBounds;
+ use crate::neon::convolve_f16::convolve_vertical_part_neon_8_f16;
+ use crate::neon::utils::{prefer_vfmaq_f32, xvld1q_u16_x2, xvld1q_u16_x4};
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ #[cfg(feature = "nightly_f16")]
+diff --git a/src/neon/vertical_f16_fhm.rs b/src/neon/vertical_f16_fhm.rs
+index c491056..c5c19ff 100644
+--- a/src/neon/vertical_f16_fhm.rs
++++ b/src/neon/vertical_f16_fhm.rs
+@@ -26,14 +26,14 @@
+  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::{xvld1q_u16_x2, xvld1q_u16_x4};
+ use core::f16;
+ 
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ pub(crate) fn conv_vertical_part_neon_16_f16(
+     start_y: usize,
+     start_x: usize,
+@@ -77,7 +77,7 @@ pub(crate) fn conv_vertical_part_neon_16_f16(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ pub(crate) fn conv_vertical_part_neon_32_f16(
+     start_y: usize,
+     start_x: usize,
+@@ -134,7 +134,7 @@ pub(crate) fn conv_vertical_part_neon_32_f16(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ pub(crate) fn conv_vertical_part_neon_48_f16(
+     start_y: usize,
+     start_x: usize,
+@@ -224,7 +224,7 @@ pub(crate) fn convolve_vertical_rgb_neon_row_f16_fhm(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "fp16,fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16,fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_vertical_part_neon_8_f16_fhm<const USE_BLENDING: bool>(
+     start_y: usize,
+     start_x: usize,
+@@ -273,7 +273,7 @@ fn convolve_vertical_part_neon_8_f16_fhm<const USE_BLENDING: bool>(
+     }
+ }
+ 
+-#[target_feature(enable = "fhm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fhm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_vertical_rgb_neon_row_f16_impl(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_f16_full.rs b/src/neon/vertical_f16_full.rs
+index 0b8efe3..6fb365d 100644
+--- a/src/neon/vertical_f16_full.rs
++++ b/src/neon/vertical_f16_full.rs
+@@ -29,10 +29,10 @@
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::*;
+ use core::f16;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "neon,fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ pub(crate) fn xconvolve_vertical_part_neon_8_f16<const USE_BLENDING: bool>(
+     start_y: usize,
+     start_x: usize,
+@@ -203,7 +203,7 @@ pub(crate) fn xconvolve_vertical_rgb_neon_row_f16(
+     }
+ }
+ 
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn xconvolve_vertical_rgb_neon_row_f16_impl(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_f32.rs b/src/neon/vertical_f32.rs
+index 35e8393..a091f01 100644
+--- a/src/neon/vertical_f32.rs
++++ b/src/neon/vertical_f32.rs
+@@ -29,7 +29,7 @@
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::{prefer_vfmaq_f32, xvld1q_f32_x2};
+ use crate::neon::utils::{xvld1q_f32_x4, xvst1q_f32_x2, xvst1q_f32_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ fn conv_vertical_part_neon_32_f32(
+     start_y: usize,
+diff --git a/src/neon/vertical_f32_f64.rs b/src/neon/vertical_f32_f64.rs
+index 936d1ac..df21a7b 100644
+--- a/src/neon/vertical_f32_f64.rs
++++ b/src/neon/vertical_f32_f64.rs
+@@ -29,7 +29,7 @@
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::xvld1q_f32_x2;
+ use crate::neon::utils::{xvld1q_f32_x4, xvst1q_f32_x2, xvst1q_f32_x4};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ fn conv_vertical_part_neon_16_f32(
+     start_y: usize,
+diff --git a/src/neon/vertical_s16_hb.rs b/src/neon/vertical_s16_hb.rs
+index 8c20d28..ce1a00e 100644
+--- a/src/neon/vertical_s16_hb.rs
++++ b/src/neon/vertical_s16_hb.rs
+@@ -56,7 +56,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterBounds;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn convolve_column_hb_s16(
+     w: usize,
+@@ -71,7 +71,7 @@ pub(crate) fn convolve_column_hb_s16(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_16_items_s16(
+     chunks: &mut [[i16; 16]],
+     bounds: &FilterBounds,
+@@ -220,7 +220,7 @@ fn convolve_16_items_s16(
+     cx
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_column_hb_s16_impl(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_s16_lb.rs b/src/neon/vertical_s16_lb.rs
+index 912d35a..2ba346f 100644
+--- a/src/neon/vertical_s16_lb.rs
++++ b/src/neon/vertical_s16_lb.rs
+@@ -27,10 +27,10 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterBounds;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_chunks_16_i16(
+     chunks: &mut [[i16; 16]],
+     bounds: &FilterBounds,
+@@ -187,7 +187,7 @@ fn convolve_chunks_16_i16(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_chunks_8_i16(
+     chunks: &mut [[i16; 8]],
+     bounds: &FilterBounds,
+@@ -248,7 +248,7 @@ fn convolve_chunks_8_i16(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_chunks_4_i16(
+     chunks: &mut [[i16; 4]],
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_u16.rs b/src/neon/vertical_u16.rs
+index b0346c0..79b0ac3 100644
+--- a/src/neon/vertical_u16.rs
++++ b/src/neon/vertical_u16.rs
+@@ -29,7 +29,7 @@
+ use crate::filter_weights::FilterBounds;
+ use crate::mlaf::mlaf;
+ use crate::neon::utils::prefer_vfmaq_f32;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn convolve_column_u16(
+     _: usize,
+diff --git a/src/neon/vertical_u16_hb.rs b/src/neon/vertical_u16_hb.rs
+index 9f042e9..64154f8 100644
+--- a/src/neon/vertical_u16_hb.rs
++++ b/src/neon/vertical_u16_hb.rs
+@@ -27,7 +27,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterBounds;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn convolve_column_hb_u16(
+     w: usize,
+@@ -42,7 +42,7 @@ pub(crate) fn convolve_column_hb_u16(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_16_items(
+     chunks: &mut [[u16; 16]],
+     bounds: &FilterBounds,
+@@ -226,7 +226,7 @@ fn convolve_16_items(
+     cx
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_column_hb_impl(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_u16_lb.rs b/src/neon/vertical_u16_lb.rs
+index b5a2925..a5a1af5 100644
+--- a/src/neon/vertical_u16_lb.rs
++++ b/src/neon/vertical_u16_lb.rs
+@@ -27,10 +27,10 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ use crate::filter_weights::FilterBounds;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_4tap_16(
+     dst: &mut [u16; 16],
+     bounds: &FilterBounds,
+@@ -94,7 +94,7 @@ fn convolve_4tap_16(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_4tap_8(
+     dst: &mut [u16; 8],
+     bounds: &FilterBounds,
+@@ -143,7 +143,7 @@ fn convolve_4tap_8(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_4tap_4(
+     dst: &mut [u16; 4],
+     bounds: &FilterBounds,
+@@ -192,7 +192,7 @@ fn convolve_4tap_4(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_chunks_16(
+     chunks: &mut [[u16; 16]],
+     bounds: &FilterBounds,
+@@ -376,7 +376,7 @@ fn convolve_chunks_16(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_chunks_8(
+     chunks: &mut [[u16; 8]],
+     bounds: &FilterBounds,
+@@ -451,7 +451,7 @@ fn convolve_chunks_8(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_chunks_4(
+     chunks: &mut [[u16; 4]],
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_u8.rs b/src/neon/vertical_u8.rs
+index 7574b02..94fa56f 100644
+--- a/src/neon/vertical_u8.rs
++++ b/src/neon/vertical_u8.rs
+@@ -30,7 +30,7 @@ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::{
+     vxmlal_high_lane_s16, vxmlal_high_s16, vxmlal_lane_s16, vxmlal_s16, xvld1q_u8_x2, xvst1q_u8_x2,
+ };
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[inline(always)]
+ fn pack_weights<const PRECISION: i32>(
+@@ -111,7 +111,7 @@ pub(crate) fn convolve_vertical_neon_i32_precision(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_32_items<const D: bool, const PRECISION: i32>(
+     chunks: &mut [[u8; 32]],
+     bounds: &FilterBounds,
+@@ -234,7 +234,7 @@ fn convolve_32_items<const D: bool, const PRECISION: i32>(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_16_items<const D: bool, const PRECISION: i32>(
+     chunks: &mut [[u8; 16]],
+     bounds: &FilterBounds,
+@@ -277,7 +277,7 @@ fn convolve_16_items<const D: bool, const PRECISION: i32>(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_8_items<const D: bool, const PRECISION: i32>(
+     chunks: &mut [[u8; 8]],
+     bounds: &FilterBounds,
+@@ -325,7 +325,7 @@ fn convolve_8_items<const D: bool, const PRECISION: i32>(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn convolve_items<const D: bool, const PRECISION: i32>(
+     chunks: &mut [u8],
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_u8_dot.rs b/src/neon/vertical_u8_dot.rs
+index e407aca..4af5272 100644
+--- a/src/neon/vertical_u8_dot.rs
++++ b/src/neon/vertical_u8_dot.rs
+@@ -28,7 +28,7 @@
+  */
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::{xvld1q_u8_x2, xvst1q_u8_x2};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ static WEIGHTS_SHUFFLE_TABLE: [u8; 16] = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
+ 
+@@ -54,7 +54,7 @@ pub(crate) fn convolve_vertical_neon_i8_dot(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_32_items(
+     chunks: &mut [[u8; 32]],
+     bounds: &FilterBounds,
+@@ -186,7 +186,7 @@ fn convolve_32_items(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_16_items(
+     chunks: &mut [[u8; 16]],
+     bounds: &FilterBounds,
+@@ -287,7 +287,7 @@ fn convolve_16_items(
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn packq_u8_as_u16(a: uint8x16_t, b: uint8x16_t) -> (uint8x16_t, uint8x16_t) {
+     let r0 = vreinterpretq_u16_u8(a);
+     let r1 = vreinterpretq_u16_u8(b);
+@@ -299,7 +299,7 @@ fn packq_u8_as_u16(a: uint8x16_t, b: uint8x16_t) -> (uint8x16_t, uint8x16_t) {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn pack_u8_as_u16(a: uint8x8_t, b: uint8x8_t) -> (uint8x8_t, uint8x8_t) {
+     let r0 = vreinterpret_u16_u8(a);
+     let r1 = vreinterpret_u16_u8(b);
+@@ -311,7 +311,7 @@ fn pack_u8_as_u16(a: uint8x8_t, b: uint8x8_t) -> (uint8x8_t, uint8x8_t) {
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn pack_4_rows(a: uint8x8_t, b: uint8x8_t, c: uint8x8_t, d: uint8x8_t) -> (uint8x16_t, uint8x16_t) {
+     let ab0 = vzip1_u8(a, b);
+     let ab1 = vzip1_u8(c, d);
+@@ -327,7 +327,7 @@ fn pack_4_rows(a: uint8x8_t, b: uint8x8_t, c: uint8x8_t, d: uint8x8_t) -> (uint8
+ }
+ 
+ #[inline]
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ fn packq_4_rows(
+     a: uint8x16_t,
+     b: uint8x16_t,
+@@ -346,7 +346,7 @@ fn packq_4_rows(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "neon,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_8_items(
+     chunks: &mut [[u8; 8]],
+     bounds: &FilterBounds,
+@@ -437,7 +437,7 @@ fn convolve_8_items(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_items(
+     chunks: &mut [u8],
+     bounds: &FilterBounds,
+@@ -470,7 +470,7 @@ fn convolve_items(
+     }
+ }
+ 
+-#[target_feature(enable = "neon,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_vertical_neon_row_upper(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/neon/vertical_u8_rdm.rs b/src/neon/vertical_u8_rdm.rs
+index d04c7bb..9441ffc 100644
+--- a/src/neon/vertical_u8_rdm.rs
++++ b/src/neon/vertical_u8_rdm.rs
+@@ -28,7 +28,7 @@
+  */
+ use crate::filter_weights::FilterBounds;
+ use crate::neon::utils::{expand8_to_14, xvld1q_u8_x2, xvst1q_u8_x2};
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ /// Checking NEON `rdm` availability is required before a call.
+ ///
+@@ -53,7 +53,7 @@ pub(crate) fn convolve_vertical_neon_i16_precision(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn vdot<const SCALE: i32>(
+     store0: int16x8_t,
+     store1: int16x8_t,
+@@ -69,7 +69,7 @@ fn vdot<const SCALE: i32>(
+ 
+ #[must_use]
+ #[inline]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn vdot_lane<const SCALE: i32, const LANE: i32>(
+     store0: int16x8_t,
+     store1: int16x8_t,
+@@ -84,7 +84,7 @@ fn vdot_lane<const SCALE: i32, const LANE: i32>(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_32_items_unrolled<const BOUNDS: usize>(
+     chunks: &mut [[u8; 32]],
+     bounds: &FilterBounds,
+@@ -140,7 +140,7 @@ fn convolve_32_items_unrolled<const BOUNDS: usize>(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_32_items(
+     chunks: &mut [[u8; 32]],
+     bounds: &FilterBounds,
+@@ -243,7 +243,7 @@ fn convolve_32_items(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_16_items(
+     chunks: &mut [[u8; 16]],
+     bounds: &FilterBounds,
+@@ -323,7 +323,7 @@ fn convolve_16_items(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_8_items(
+     chunks: &mut [[u8; 8]],
+     bounds: &FilterBounds,
+@@ -367,7 +367,7 @@ fn convolve_8_items(
+ }
+ 
+ #[inline(never)]
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_items(
+     chunks: &mut [u8],
+     bounds: &FilterBounds,
+@@ -407,7 +407,7 @@ fn convolve_items(
+     }
+ }
+ 
+-#[target_feature(enable = "rdm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "rdm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_vertical_neon_row_upper(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/neon/weights.rs b/src/neon/weights.rs
+index 52c0a6b..6c3e90d 100644
+--- a/src/neon/weights.rs
++++ b/src/neon/weights.rs
+@@ -28,10 +28,10 @@
+  */
+ 
+ #[cfg(feature = "nightly_f16")]
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ #[cfg(feature = "nightly_f16")]
+-#[target_feature(enable = "fp16")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "fp16"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convert_weights_to_f16_impl<J: Default + Clone>(weights: &[f32]) -> Vec<J> {
+     unsafe {
+         let mut new_weights = vec![J::default(); weights.len()];
+diff --git a/src/sve2/mod.rs b/src/sve2/mod.rs
+index 96bc3d3..8fc2209 100644
+--- a/src/sve2/mod.rs
++++ b/src/sve2/mod.rs
+@@ -39,8 +39,8 @@ pub(crate) use vertical_u16_dot::convolve_vertical_sve2_u16_dot;
+ 
+ #[cfg(test)]
+ fn test_vector_length(require_i8mm: bool) -> Option<usize> {
+-    let available = std::arch::is_aarch64_feature_detected!("sve2")
+-        && (!require_i8mm || std::arch::is_aarch64_feature_detected!("i8mm"));
++    let available = __craft_rt_detect!("sve2")
++        && (!require_i8mm || __craft_rt_detect!("i8mm"));
+     if !available {
+         assert!(
+             std::env::var_os("PIC_SCALE_REQUIRE_SVE2").is_none(),
+@@ -49,7 +49,7 @@ fn test_vector_length(require_i8mm: bool) -> Option<usize> {
+         eprintln!("Skipping SVE2 test: necessary CPU features are unavailable");
+         return None;
+     }
+-    let bytes = unsafe { std::arch::aarch64::svcntb() as usize };
++    let bytes = unsafe { crate::__craft_rt_neon::svcntb() as usize };
+     if let Ok(expected) = std::env::var("PIC_SCALE_SVE_VL_BITS") {
+         assert_eq!(bytes * 8, expected.parse::<usize>().unwrap());
+     }
+diff --git a/src/sve2/rgb_u8_dot.rs b/src/sve2/rgb_u8_dot.rs
+index b550631..0d0dd6e 100644
+--- a/src/sve2/rgb_u8_dot.rs
++++ b/src/sve2/rgb_u8_dot.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterWeights;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn sve_convolve_horizontal_rgb_neon_rows_4_dot(
+     src: &[u8],
+@@ -52,7 +52,7 @@ macro_rules! pack_s32x4_to_u8 {
+     }};
+ }
+ 
+-#[target_feature(enable = "sve2,sve,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "sve2,sve,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_rows_4_impl(
+     src: &[u8],
+     src_stride: usize,
+@@ -204,7 +204,7 @@ pub(crate) fn sve_convolve_horizontal_rgb_neon_row_one_dot(
+     }
+ }
+ 
+-#[target_feature(enable = "sve2,sve,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "sve2,sve,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_horizontal_rgb_neon_row_one_impl_dot(
+     src: &[u8],
+     dst: &mut [u8],
+diff --git a/src/sve2/vertical_u16_dot.rs b/src/sve2/vertical_u16_dot.rs
+index 2713b4e..e8972e7 100644
+--- a/src/sve2/vertical_u16_dot.rs
++++ b/src/sve2/vertical_u16_dot.rs
+@@ -28,7 +28,7 @@
+  */
+ use crate::filter_weights::FilterBounds;
+ use crate::support::ROUNDING_CONST;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ pub(crate) fn convolve_vertical_sve2_u16_dot(
+     width: usize,
+@@ -78,7 +78,7 @@ macro_rules! narrow_i64_to_u16 {
+     }};
+ }
+ 
+-#[target_feature(enable = "sve,sve2")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "sve,sve2"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn work_wide_chunks_u16(
+     bounds: &FilterBounds,
+     src: &[u16],
+@@ -388,7 +388,7 @@ fn work_wide_chunks_u16(
+     cx
+ }
+ 
+-#[target_feature(enable = "sve,sve2")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "sve,sve2"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_vertical_sve2_u16_row(
+     _: usize,
+     bounds: &FilterBounds,
+diff --git a/src/sve2/vertical_u8_dot.rs b/src/sve2/vertical_u8_dot.rs
+index 8141222..04d4554 100644
+--- a/src/sve2/vertical_u8_dot.rs
++++ b/src/sve2/vertical_u8_dot.rs
+@@ -28,7 +28,7 @@
+  */
+ 
+ use crate::filter_weights::FilterBounds;
+-use std::arch::aarch64::*;
++use crate::__craft_rt_neon::*;
+ 
+ const SCALE: i32 = 7;
+ const ROUNDING: i32 = 1 << (SCALE - 1);
+@@ -103,7 +103,7 @@ macro_rules! pack_8_rows_sve {
+     }};
+ }
+ 
+-#[target_feature(enable = "sve,sve2,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "sve,sve2,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn work_32_chunks(
+     bounds: &FilterBounds,
+     src: &[u8],
+@@ -430,7 +430,7 @@ fn work_32_chunks(
+     cx
+ }
+ 
+-#[target_feature(enable = "sve,sve2,i8mm")]
++#[cfg_attr(target_arch = "aarch64", target_feature(enable = "sve,sve2,i8mm"))] #[cfg_attr(target_arch = "arm", target_feature(enable = "neon,v7"))]
+ fn convolve_vertical_sve2_row(
+     _: usize,
+     bounds: &FilterBounds,

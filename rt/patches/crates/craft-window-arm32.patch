@@ -1,0 +1,23 @@
+diff --git a/crates/window/src/system.rs b/crates/window/src/system.rs
+--- a/crates/window/src/system.rs
++++ b/crates/window/src/system.rs
+@@ -108,7 +108,9 @@
+             let at = NSEvent::mouseLocation();
+             Some([at.x as f32, (primary.frame().size.height - at.y) as f32])
+         }
+-        #[cfg(windows)]
++        // Craft RT: Windows RT 8.1 has no GetDpiForWindow (Windows 10 1607+) and winsafe imports it at load time,
++        // so the program wouldn't start there: no desktop pointer on 32-bit Arm, as on Linux.
++        #[cfg(all(windows, not(target_arch = "arm")))]
+         {
+             // Physical pixels whatever this thread's DPI awareness.
+             let at = winsafe::GetPhysicalCursorPos().ok()?;
+@@ -117,7 +119,7 @@
+             let scale = (dpi > 0).then(|| dpi as f32 / 96.0)?;
+             Some([at.x as f32 / scale, at.y as f32 / scale])
+         }
+-        #[cfg(not(any(all(feature = "appkit", target_os = "macos"), windows)))]
++        #[cfg(not(any(all(feature = "appkit", target_os = "macos"), all(windows, not(target_arch = "arm")))))]
+         {
+             None
+         }

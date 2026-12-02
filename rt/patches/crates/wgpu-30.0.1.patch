@@ -1,0 +1,41 @@
+diff --git a/build.rs b/build.rs
+index 72d2b0b..d623c0c 100644
+--- a/build.rs
++++ b/build.rs
+@@ -12,11 +12,11 @@ fn main() {
+         // Backends - keep this in sync with `wgpu-core/Cargo.toml` & docs in `wgpu/Cargo.toml`
+         webgpu: { all(not(native), not(Emscripten), feature = "webgpu") },
+         webgl: { all(not(native), not(Emscripten), feature = "webgl") },
+-        dx12: { all(target_os = "windows", feature = "dx12") },
++        dx12: { all(target_os = "windows", feature = "dx12", not(all(windows, any(target_arch = "arm", target_arch = "x86")))) },
+         metal: { all(target_vendor = "apple", feature = "metal") },
+         vulkan: { any(
+             // The `vulkan` feature enables the Vulkan backend only on "native Vulkan" platforms, i.e. Windows/Linux/Android
+-            all(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"), feature = "vulkan"),
++            all(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"), feature = "vulkan", not(all(windows, any(target_arch = "arm", target_arch = "x86")))),
+             // On Apple platforms, however, we require the `vulkan-portability` feature
+             // to explicitly opt-in to Vulkan since it's meant to be used with MoltenVK.
+             all(target_vendor = "apple", feature = "vulkan-portability")
+@@ -28,7 +28,7 @@ fn main() {
+         gles: { any(
+             // The `gles` feature enables the OpenGL/GLES backend only on "native OpenGL" platforms, i.e. Windows, Linux, Android, and Emscripten.
+             // (Note that WebGL is also not included here!)
+-            all(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd", Emscripten), feature = "gles"),
++            all(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd", Emscripten), feature = "gles", not(all(windows, any(target_arch = "arm", target_arch = "x86")))),
+             // On Apple platforms, however, we require the `angle` feature to explicitly opt-in to OpenGL
+             // since its meant to be used with ANGLE.
+             all(target_vendor = "apple", feature = "angle")
+diff --git a/src/api/instance.rs b/src/api/instance.rs
+index d192959..e2e6b34 100644
+--- a/src/api/instance.rs
++++ b/src/api/instance.rs
+@@ -61,7 +61,8 @@ impl Instance {
+     ///   this method will panic; see [`Instance::enabled_backend_features()`].
+     #[allow(clippy::allow_attributes, unreachable_code)]
+     pub fn new(desc: InstanceDescriptor) -> Self {
+-        if Self::enabled_backend_features().is_empty() {
++        // Craft RT: Windows RT builds have no backend on purpose; an instance then finds no adapter.
++        if Self::enabled_backend_features().is_empty() && !cfg!(all(windows, any(target_arch = "arm", target_arch = "x86"))) {
+             panic!(
+                 "No wgpu backend feature that is implemented for the target platform was enabled. \
+                  See `wgpu::Instance::enabled_backend_features()` for more information."

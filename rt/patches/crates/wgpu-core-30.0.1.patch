@@ -1,0 +1,24 @@
+diff --git a/build.rs b/build.rs
+index efea441..e6814ef 100644
+--- a/build.rs
++++ b/build.rs
+@@ -8,16 +8,16 @@ fn main() {
+                 all(feature = "fragile-send-sync-non-atomic-wasm", not(target_feature = "atomics"))
+             )
+         ) },
+-        dx12: { all(target_os = "windows", feature = "dx12") },
++        dx12: { all(target_os = "windows", feature = "dx12", not(all(windows, any(target_arch = "arm", target_arch = "x86")))) },
+         webgl: { all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "webgl") },
+         gles: { any(
+-            all(windows_linux_android, feature = "gles"), // Regular GLES
++            all(windows_linux_android, feature = "gles", not(all(windows, any(target_arch = "arm", target_arch = "x86")))), // Regular GLES
+             all(webgl), // WebGL
+             all(target_os = "emscripten", feature = "gles"), // Emscripten GLES
+             all(target_vendor = "apple", feature = "angle") // ANGLE on Apple
+         ) },
+         vulkan: { any(
+-            all(windows_linux_android, feature = "vulkan"), // Regular Vulkan
++            all(windows_linux_android, feature = "vulkan", not(all(windows, any(target_arch = "arm", target_arch = "x86")))), // Regular Vulkan
+             all(target_vendor = "apple", feature = "vulkan-portability") // Vulkan Portability on Apple
+         ) },
+         drm: { all(

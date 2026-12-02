@@ -1,0 +1,17 @@
+Craft RT
+
+ARM32 builds of the Craft apps for Windows RT 8.1 and Windows 10 ARM32. This repository's own files (the build
+tooling, the edit scripts, the setup, the kits, the checks) are MIT OR Apache-2.0, at your option.
+
+The apps themselves are by their authors (the ArtCraft team and contributors) and are MIT OR Apache-2.0; each app's
+licence files and NOTICE are in apps/<app>/. The edit scripts in rt/edits/ quote short pieces of the apps' source
+to change them; those pieces stay under the apps' licences.
+
+rt/patches/ changes third-party crates (windows-rs, glutin, egui, wgpu, aws-lc-rs, ureq, tiny-skia, memchr and
+others); each patch stays under the licence of the crate it changes. rt/crates/neon-a32 is our own.
+
+The downloads (on the releases page) also carry ANGLE (BSD-3-Clause, Google and the ANGLE authors) and list every
+licence in their licenses folder.
+
+The ArtCraft name, wordmark and mark are trademarks of the ArtCraft Team. They are not covered by these licences and
+none of the Craft RT builds carry them. Craft RT is unofficial: not made by storytold or the ArtCraft team.

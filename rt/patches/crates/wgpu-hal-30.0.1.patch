@@ -1,0 +1,29 @@
+diff --git a/build.rs b/build.rs
+index 7430ccb..0aa5fdf 100644
+--- a/build.rs
++++ b/build.rs
+@@ -7,12 +7,12 @@ fn main() {
+         ) },
+         webgl: { all(target_arch = "wasm32", not(target_os = "emscripten"), gles) },
+         Emscripten: { all(target_os = "emscripten", gles) },
+-        dx12: { all(target_os = "windows", feature = "dx12") },
+-        gles: { all(feature = "gles") },
++        dx12: { all(target_os = "windows", feature = "dx12", not(all(windows, any(target_arch = "arm", target_arch = "x86")))) },
++        gles: { all(feature = "gles", not(all(windows, any(target_arch = "arm", target_arch = "x86")))) },
+         // Within the GL ES backend, use `std` and be Send + Sync only if we are using a target
+         // that, among the ones where the GL ES backend is supported, has `std`.
+         gles_with_std: { all(
+-            feature = "gles",
++            gles,
+             any(
+                 not(target_arch = "wasm32"),
+                 // Accept wasm32-unknown-unknown, which uniquely has a stub `std`
+@@ -22,7 +22,7 @@ fn main() {
+             )
+         ) },
+         metal: { all(target_vendor = "apple", feature = "metal") },
+-        vulkan: { all(not(target_arch = "wasm32"), feature = "vulkan") },
++        vulkan: { all(not(target_arch = "wasm32"), feature = "vulkan", not(all(windows, any(target_arch = "arm", target_arch = "x86")))) },
+         drm: { all(
+             feature = "drm",
+             any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd")

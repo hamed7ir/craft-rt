@@ -1,0 +1,24 @@
+[package]
+name = "neon-check"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Craft RT: device self-test of the NEON ports (rt/crates/neon-a32 and the patched crates): NEON results against scalar ones or exact references, and the times of both"
+publish = false
+
+# The crate versions PdfCraft 0.22.0 and PhotoCraft 0.23.1 lock, so these are the patched copies the apps use.
+[dependencies]
+neon-a32 = { path = "../crates/neon-a32" }
+memchr = "=2.8.3"
+simd-adler32 = "=0.3.10"
+zlib-rs = "=0.6.8"
+zune-jpeg = "=0.5.15"
+zune-core = "=0.5.3"
+moxcms = "=0.8.1"
+tiny-skia = "=0.11.4"
+vello_cpu = "=0.2.0"
+# both levels in one program: Neon and the scalar fallback, to compare them
+fearless_simd = { version = "=0.4.1", features = ["force_support_fallback"] }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
+# the features the apps build it with (no threading)
+pic-scale = { version = "=0.7.12", default-features = false, features = ["neon", "rdm", "sse", "avx"] }

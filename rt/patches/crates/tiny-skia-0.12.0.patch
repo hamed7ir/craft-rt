@@ -1,0 +1,586 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 3ff28fa..63ce9aa 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -114,3 +114,7 @@ optional = true
+ [dependencies.tiny-skia-path]
+ version = "0.12.0"
+ default-features = false
++
++# Craft RT: the aarch64 NEON code also builds for 32-bit Arm, through this shim
++[target.'cfg(target_arch = "arm")'.dependencies.neon-a32]
++path = "../../../rt/crates/neon-a32"
+diff --git a/src/lib.rs b/src/lib.rs
+index 6660881..da14f0a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++#![cfg_attr(target_arch = "arm", feature(stdarch_arm_neon_intrinsics, arm_target_feature))]
+ /*!
+ `tiny-skia` is a tiny [Skia](https://skia.org/) subset ported to Rust.
+ 
+@@ -26,6 +27,15 @@ See the `examples/` directory for usage examples.
+ #![allow(clippy::too_many_arguments)]
+ #![allow(clippy::wrong_self_convention)]
+ 
++// Craft RT: the aarch64 NEON code also builds for 32-bit Arm (Windows RT), through the neon-a32 shim.
++#[cfg(target_arch = "aarch64")]
++#[allow(unused_imports)]
++pub(crate) use core::arch::aarch64 as __craft_rt_neon;
++#[cfg(target_arch = "arm")]
++#[allow(unused_imports)]
++pub(crate) use neon_a32 as __craft_rt_neon;
++
++
+ #[cfg(not(any(feature = "std", feature = "no-std-float")))]
+ compile_error!("You have to activate either the `std` or the `no-std-float` feature.");
+ 
+diff --git a/src/wide/f32x4_t.rs b/src/wide/f32x4_t.rs
+index 5985203..beea4dc 100644
+--- a/src/wide/f32x4_t.rs
++++ b/src/wide/f32x4_t.rs
+@@ -29,8 +29,8 @@ cfg_if::cfg_if! {
+         #[derive(Clone, Copy, Debug)]
+         #[repr(transparent)]
+         pub struct f32x4(v128);
+-    } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
+-        use core::arch::aarch64::*;
++    } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
++        use crate::__craft_rt_neon::*;
+ 
+         #[derive(Clone, Copy, Debug)]
+         #[repr(C, align(16))]
+@@ -62,7 +62,7 @@ impl f32x4 {
+         cfg_if::cfg_if! {
+             if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_floor(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vrndmq_f32(self.0) })
+             } else {
+                 let roundtrip: f32x4 = cast(self.trunc_int().to_f32x4());
+@@ -75,7 +75,7 @@ impl f32x4 {
+         cfg_if::cfg_if! {
+             if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_abs(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vabsq_f32(self.0) })
+             } else {
+                 let non_sign_bits = f32x4::splat(f32::from_bits(i32::MAX as u32));
+@@ -94,7 +94,7 @@ impl f32x4 {
+                 Self(f32x4_relaxed_max(self.0, rhs.0))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_pmax(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vmaxq_f32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -117,7 +117,7 @@ impl f32x4 {
+                 Self(f32x4_relaxed_min(self.0, rhs.0))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_pmin(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vminq_f32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -136,7 +136,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_cmpeq_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_eq(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vceqq_f32(self.0, rhs.0) }))
+             } else {
+                 Self([
+@@ -155,7 +155,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_cmpneq_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_ne(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vmvnq_u32(vceqq_f32(self.0, rhs.0)) }))
+             } else {
+                 Self([
+@@ -174,7 +174,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_cmpge_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_ge(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vcgeq_f32(self.0, rhs.0) }))
+             } else {
+                 Self([
+@@ -193,7 +193,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_cmpgt_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_gt(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vcgtq_f32(self.0, rhs.0) }))
+             } else {
+                 Self([
+@@ -212,7 +212,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_cmple_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_le(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vcleq_f32(self.0, rhs.0) }))
+             } else {
+                 Self([
+@@ -231,7 +231,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_cmplt_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_lt(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vcltq_f32(self.0, rhs.0) }))
+             } else {
+                 Self([
+@@ -253,7 +253,7 @@ impl f32x4 {
+                 Self(i32x4_relaxed_laneselect(t.0, f.0, self.0))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_bitselect(t.0, f.0, self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { cast(vbslq_u32( cast(self.0), cast(t.0), cast(f.0))) })
+             } else {
+                 super::generic_bit_blend(self, t, f)
+@@ -269,7 +269,7 @@ impl f32x4 {
+                 )
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_nearest(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vrndnq_f32(self.0) })
+             } else {
+                 use super::u32x4;
+@@ -312,7 +312,7 @@ impl f32x4 {
+                 i32x4(i32x4_relaxed_trunc_f32x4(self.round().0))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 i32x4(i32x4_trunc_sat_f32x4(self.round().0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 i32x4(unsafe { vcvtnq_s32_f32(self.0) } )
+             } else {
+                 let rounded: [f32; 4] = cast(self.round());
+@@ -337,7 +337,7 @@ impl f32x4 {
+                 i32x4(i32x4_relaxed_trunc_f32x4(self.0))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 i32x4(i32x4_trunc_sat_f32x4(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 i32x4(unsafe { vcvtq_s32_f32(self.0) })
+             } else {
+                 cast([
+@@ -356,7 +356,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_rcp_ps(self.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_div(f32x4_splat(1.0), self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 unsafe {
+                     let a = vrecpeq_f32(self.0);
+                     let a = vmulq_f32(vrecpsq_f32(self.0, a), a);
+@@ -379,7 +379,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_rsqrt_ps(self.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_div(f32x4_splat(1.0), f32x4_sqrt(self.0)))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 unsafe {
+                     let a = vrsqrteq_f32(self.0);
+                     let a = vmulq_f32(vrsqrtsq_f32(self.0, vmulq_f32(a, a)), a);
+@@ -402,7 +402,7 @@ impl f32x4 {
+                 Self(unsafe { _mm_sqrt_ps(self.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_sqrt(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vsqrtq_f32(self.0) })
+             } else {
+                 Self::from([
+@@ -437,7 +437,7 @@ impl core::ops::Add for f32x4 {
+                 Self(unsafe { _mm_add_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_add(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vaddq_f32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -466,7 +466,7 @@ impl core::ops::Sub for f32x4 {
+                 Self(unsafe { _mm_sub_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_sub(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vsubq_f32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -489,7 +489,7 @@ impl core::ops::Mul for f32x4 {
+                 Self(unsafe { _mm_mul_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_mul(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vmulq_f32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -518,7 +518,7 @@ impl core::ops::Div for f32x4 {
+                 Self(unsafe { _mm_div_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(f32x4_div(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vdivq_f32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -542,7 +542,7 @@ impl core::ops::BitAnd for f32x4 {
+                 Self(unsafe { _mm_and_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_and(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vandq_u32(cast(self.0), cast(rhs.0)) }))
+             } else {
+                 Self([
+@@ -566,7 +566,7 @@ impl core::ops::BitOr for f32x4 {
+                 Self(unsafe { _mm_or_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_or(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vorrq_u32(cast(self.0), cast(rhs.0)) }))
+             } else {
+                 Self([
+@@ -590,7 +590,7 @@ impl core::ops::BitXor for f32x4 {
+                 Self(unsafe { _mm_xor_ps(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_xor(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { veorq_u32(cast(self.0), cast(rhs.0)) }))
+             } else {
+                 Self([
+@@ -624,7 +624,7 @@ impl core::ops::Not for f32x4 {
+                 }
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_not(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(cast(unsafe { vmvnq_u32(cast(self.0)) }))
+             } else {
+                 self ^ Self::splat(cast(u32::MAX))
+@@ -638,7 +638,7 @@ impl core::cmp::PartialEq for f32x4 {
+         cfg_if::cfg_if! {
+             if #[cfg(all(feature = "simd", target_feature = "sse2"))] {
+                 unsafe { _mm_movemask_ps(_mm_cmpeq_ps(self.0, rhs.0)) == 0b1111 }
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 unsafe { vminvq_u32(vceqq_f32(self.0, rhs.0)) != 0 }
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 u32x4_all_true(f32x4_eq(self.0, rhs.0))
+diff --git a/src/wide/i32x4_t.rs b/src/wide/i32x4_t.rs
+index 810454d..455021c 100644
+--- a/src/wide/i32x4_t.rs
++++ b/src/wide/i32x4_t.rs
+@@ -25,8 +25,8 @@ cfg_if::cfg_if! {
+         #[derive(Clone, Copy, Debug)]
+         #[repr(C, align(16))]
+         pub struct i32x4(pub v128);
+-    } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
+-        use core::arch::aarch64::*;
++    } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
++        use crate::__craft_rt_neon::*;
+ 
+         #[derive(Clone, Copy, Debug)]
+         #[repr(C, align(16))]
+@@ -60,7 +60,7 @@ impl i32x4 {
+                 Self(i32x4_relaxed_laneselect(t.0, f.0, self.0))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_bitselect(t.0, f.0, self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vbslq_s32(cast(self.0), t.0, f.0) })
+             } else {
+                 super::generic_bit_blend(self, t, f)
+@@ -74,7 +74,7 @@ impl i32x4 {
+                 cast(Self(cast(unsafe { _mm_cmpeq_epi32(self.0, rhs.0) })))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(i32x4_eq(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { cast(vceqq_s32(self.0, rhs.0)) })
+             } else {
+                 Self([
+@@ -93,7 +93,7 @@ impl i32x4 {
+                 cast(Self(cast(unsafe { _mm_cmpgt_epi32(self.0, rhs.0) })))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(i32x4_gt(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { cast(vcgtq_s32(self.0, rhs.0)) })
+             } else {
+                 Self([
+@@ -112,7 +112,7 @@ impl i32x4 {
+                 cast(Self(cast(unsafe { _mm_cmplt_epi32(self.0, rhs.0) })))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(i32x4_lt(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { cast(vcltq_s32(self.0, rhs.0)) })
+             } else {
+                 Self([
+@@ -131,7 +131,7 @@ impl i32x4 {
+                 cast(Self(cast(unsafe { _mm_cvtepi32_ps(self.0) })))
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 cast(Self(f32x4_convert_i32x4(self.0)))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 cast(Self(unsafe { cast(vcvtq_f32_s32(self.0)) }))
+             } else {
+                 let arr: [i32; 4] = cast(self);
+@@ -171,7 +171,7 @@ impl core::ops::Add for i32x4 {
+                 Self(unsafe { _mm_add_epi32(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(i32x4_add(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vaddq_s32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -194,7 +194,7 @@ impl core::ops::BitAnd for i32x4 {
+                 Self(unsafe { _mm_and_si128(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_and(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vandq_s32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -217,7 +217,7 @@ impl core::ops::Mul for i32x4 {
+                 Self(unsafe { _mm_mullo_epi32(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(i32x4_mul(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vmulq_s32(self.0, rhs.0) })
+             } else {
+                 // Cast is required, since we have to use scalar multiplication on SSE2.
+@@ -244,7 +244,7 @@ impl core::ops::BitOr for i32x4 {
+                 Self(unsafe { _mm_or_si128(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_or(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vorrq_s32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -268,7 +268,7 @@ impl core::ops::BitXor for i32x4 {
+                 Self(unsafe { _mm_xor_si128(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_xor(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { veorq_s32(self.0, rhs.0) })
+             } else {
+                 Self([
+diff --git a/src/wide/u16x16_t.rs b/src/wide/u16x16_t.rs
+index 5e1a464..0a86026 100644
+--- a/src/wide/u16x16_t.rs
++++ b/src/wide/u16x16_t.rs
+@@ -12,10 +12,10 @@
+ // We also have to inline all the methods. They are pretty large,
+ // but without the inlining the performance is plummeting.
+ 
+-#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
++#[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))]
+ use bytemuck::cast;
+-#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
+-use core::arch::aarch64::uint16x8_t;
++#[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))]
++use crate::__craft_rt_neon::uint16x8_t;
+ 
+ #[allow(non_camel_case_types)]
+ #[derive(Copy, Clone, PartialEq, Default, Debug)]
+@@ -44,14 +44,14 @@ macro_rules! impl_u16x16_op {
+     };
+ }
+ 
+-#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
++#[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))]
+ macro_rules! impl_aarch64_call {
+     ($f:ident, $a:expr, $b:expr) => {
+         let a = $a.split();
+         let b = $b.split();
+         Self(bytemuck::cast([
+-            unsafe { core::arch::aarch64::$f(a.0, b.0) },
+-            unsafe { core::arch::aarch64::$f(a.1, b.1) },
++            unsafe { crate::__craft_rt_neon::$f(a.0, b.0) },
++            unsafe { crate::__craft_rt_neon::$f(a.1, b.1) },
+         ]))
+     };
+ }
+@@ -70,7 +70,7 @@ impl u16x16 {
+     #[inline]
+     pub fn min(&self, rhs: &Self) -> Self {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vminq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, min, rhs)
+@@ -81,7 +81,7 @@ impl u16x16 {
+     #[inline]
+     pub fn max(&self, rhs: &Self) -> Self {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vmaxq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, max, rhs)
+@@ -92,7 +92,7 @@ impl u16x16 {
+     #[inline]
+     pub fn cmp_le(&self, rhs: &Self) -> Self {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vcleq_u16, self, rhs)
+             } else {
+                 Self([
+@@ -123,7 +123,7 @@ impl u16x16 {
+     }
+ 
+     #[inline]
+-    #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
++    #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))]
+     pub fn split(self) -> (uint16x8_t, uint16x8_t) {
+         let pair: [uint16x8_t; 2] = cast(self.0);
+         (pair[0], pair[1])
+@@ -136,7 +136,7 @@ impl core::ops::Add<u16x16> for u16x16 {
+     #[inline]
+     fn add(self, rhs: Self) -> Self::Output {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vaddq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, add, rhs)
+@@ -151,7 +151,7 @@ impl core::ops::Sub<u16x16> for u16x16 {
+     #[inline]
+     fn sub(self, rhs: Self) -> Self::Output {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vsubq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, sub, rhs)
+@@ -166,7 +166,7 @@ impl core::ops::Mul<u16x16> for u16x16 {
+     #[inline]
+     fn mul(self, rhs: Self) -> Self::Output {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vmulq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, mul, rhs)
+@@ -190,7 +190,7 @@ impl core::ops::BitAnd<u16x16> for u16x16 {
+     #[inline]
+     fn bitand(self, rhs: Self) -> Self::Output {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vandq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, bitand, rhs)
+@@ -205,7 +205,7 @@ impl core::ops::BitOr<u16x16> for u16x16 {
+     #[inline]
+     fn bitor(self, rhs: Self) -> Self::Output {
+         cfg_if::cfg_if! {
+-            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 impl_aarch64_call!(vorrq_u16, self, rhs)
+             } else {
+                 impl_u16x16_op!(self, bitor, rhs)
+diff --git a/src/wide/u32x4_t.rs b/src/wide/u32x4_t.rs
+index 5f2a92b..165f6a3 100644
+--- a/src/wide/u32x4_t.rs
++++ b/src/wide/u32x4_t.rs
+@@ -25,8 +25,8 @@ cfg_if::cfg_if! {
+         #[derive(Clone, Copy, Debug)]
+         #[repr(C, align(16))]
+         pub struct u32x4(v128);
+-    } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
+-        use core::arch::aarch64::*;
++    } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
++        use crate::__craft_rt_neon::*;
+ 
+         #[derive(Clone, Copy, Debug)]
+         #[repr(C, align(16))]
+@@ -60,7 +60,7 @@ impl u32x4 {
+                 Self(unsafe { _mm_cmpeq_epi32(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(u32x4_eq(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vceqq_u32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -82,7 +82,7 @@ impl u32x4 {
+                 Self(unsafe { _mm_sll_epi32(self.0, shift) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(u32x4_shl(self.0, RHS as _))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vshlq_n_u32::<RHS>(self.0) })
+             } else {
+                 let u = RHS as u64;
+@@ -105,7 +105,7 @@ impl u32x4 {
+                 Self(unsafe { _mm_srl_epi32(self.0, shift) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(u32x4_shr(self.0, RHS as _))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vshrq_n_u32::<RHS>(self.0) })
+             } else {
+                 let u = RHS as u64;
+@@ -130,7 +130,7 @@ impl core::ops::Not for u32x4 {
+                 Self(unsafe { _mm_xor_si128(self.0, all_bits) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_not(self.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vmvnq_u32(self.0) })
+             } else {
+                 Self([
+@@ -153,7 +153,7 @@ impl core::ops::Add for u32x4 {
+                 Self(unsafe { _mm_add_epi32(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(u32x4_add(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vaddq_u32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -176,7 +176,7 @@ impl core::ops::BitAnd for u32x4 {
+                 Self(unsafe { _mm_and_si128(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_and(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vandq_u32(self.0, rhs.0) })
+             } else {
+                 Self([
+@@ -199,7 +199,7 @@ impl core::ops::BitOr for u32x4 {
+                 Self(unsafe { _mm_or_si128(self.0, rhs.0) })
+             } else if #[cfg(all(feature = "simd", target_feature = "simd128"))] {
+                 Self(v128_or(self.0, rhs.0))
+-            } else if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
++            } else if #[cfg(all(feature = "simd", any(target_arch = "aarch64", target_arch = "arm"), target_feature = "neon"))] {
+                 Self(unsafe { vorrq_u32(self.0, rhs.0) })
+             } else {
+                 Self([

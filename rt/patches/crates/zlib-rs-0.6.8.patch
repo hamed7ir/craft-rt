@@ -1,0 +1,194 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 9bb01ea..b234335 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -72,3 +72,7 @@ default-features = false
+ 
+ [lints.rust]
+ unsafe_op_in_unsafe_fn = "deny"
++
++# Craft RT: the aarch64 NEON code also builds for 32-bit Arm, through this shim
++[target.'cfg(target_arch = "arm")'.dependencies.neon-a32]
++path = "../../../rt/crates/neon-a32"
+diff --git a/src/adler32.rs b/src/adler32.rs
+index 969a7ea..1e493cf 100644
+--- a/src/adler32.rs
++++ b/src/adler32.rs
+@@ -11,7 +11,7 @@ mod avx512_vnni;
+ mod generic;
+ #[cfg(all(target_arch = "loongarch64", feature = "lsx"))]
+ mod lsx;
+-#[cfg(target_arch = "aarch64")]
++#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+ mod neon;
+ #[cfg(any(target_arch = "wasm32", target_arch = "wasm64"))]
+ mod wasm;
+@@ -28,7 +28,7 @@ pub fn adler32(start_checksum: u32, data: &[u8]) -> u32 {
+         return avx2::adler32_avx2(start_checksum, data);
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+     if crate::cpu_features::is_enabled_neon() {
+         return self::neon::adler32_neon(start_checksum, data);
+     }
+diff --git a/src/adler32/neon.rs b/src/adler32/neon.rs
+index e3ddbff..a700447 100644
+--- a/src/adler32/neon.rs
++++ b/src/adler32/neon.rs
+@@ -2,7 +2,7 @@
+ //!
+ //! The functions in this module should only be executed on aarch64 machines with the Neon
+ //! extension.
+-use core::arch::aarch64::{
++use crate::__craft_rt_neon::{
+     uint16x8_t, uint16x8x2_t, uint16x8x4_t, uint8x16_t, vaddq_u32, vaddw_high_u8, vaddw_u8,
+     vdupq_n_u16, vdupq_n_u32, vextq_u8, vget_high_u32, vget_lane_u32, vget_low_u16, vget_low_u32,
+     vget_low_u8, vld1q_u8_x4, vmlal_high_u16, vmlal_u16, vpadalq_u16, vpadalq_u8, vpadd_u32,
+@@ -29,7 +29,7 @@ pub fn adler32_neon(adler: u32, buf: &[u8]) -> u32 {
+     unsafe { adler32_neon_internal(adler, buf) }
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ unsafe fn adler32_neon_internal(mut adler: u32, buf: &[u8]) -> u32 {
+     /* split Adler-32 into component sums */
+     let sum2 = (adler >> 16) & 0xffff;
+@@ -57,7 +57,7 @@ unsafe fn adler32_neon_internal(mut adler: u32, buf: &[u8]) -> u32 {
+     // offset, provided that doing so doesn't completely eliminate
+     // SIMD operation. Aligned loads are still faster on ARM, even
+     // though there's no explicit aligned load instruction
+-    const _: () = assert!(core::mem::align_of::<uint8x16_t>() == 16);
++    const _: () = assert!(core::mem::align_of::<uint8x16_t>() == 16 || cfg!(target_arch = "arm"));
+     let (before, middle, after) = unsafe { buf.align_to::<uint8x16_t>() };
+ 
+     pair = handle_tail(pair, before);
+@@ -93,7 +93,7 @@ fn handle_tail(mut pair: (u32, u32), buf: &[u8]) -> (u32, u32) {
+     pair
+ }
+ 
+-#[target_feature(enable = "neon")]
++#[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+ unsafe fn accum32(s: (u32, u32), buf: &[uint8x16_t]) -> (u32, u32) {
+     // No target features 1.1 yet...
+     unsafe {
+@@ -118,7 +118,7 @@ unsafe fn accum32(s: (u32, u32), buf: &[uint8x16_t]) -> (u32, u32) {
+ 
+         let mut it = buf.chunks_exact(4);
+ 
+-        #[target_feature(enable = "neon")]
++        #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+         #[inline]
+         unsafe fn swap_64bit_lanes_when_be(v: uint8x16_t) -> uint8x16_t {
+             #[rustfmt::skip]
+diff --git a/src/cpu_features.rs b/src/cpu_features.rs
+index d1fe8ec..e6d1f0b 100644
+--- a/src/cpu_features.rs
++++ b/src/cpu_features.rs
+@@ -80,6 +80,10 @@ pub fn is_enabled_pclmulqdq() -> bool {
+ 
+ #[inline(always)]
+ pub fn is_enabled_neon() -> bool {
++    // Craft RT: Windows on 32-bit Arm always has NEON
++    #[cfg(all(target_arch = "arm", target_feature = "neon"))]
++    return true;
++
+     #[cfg(target_arch = "aarch64")]
+     {
+         #[cfg(target_feature = "neon")]
+diff --git a/src/deflate/compare256.rs b/src/deflate/compare256.rs
+index f4bcfc4..7397548 100644
+--- a/src/deflate/compare256.rs
++++ b/src/deflate/compare256.rs
+@@ -20,7 +20,7 @@ fn compare256(src0: &[u8; 256], src1: &[u8; 256]) -> usize {
+         return unsafe { avx2::compare256(src0, src1) };
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+     if crate::cpu_features::is_enabled_neon() {
+         return unsafe { neon::compare256(src0, src1) };
+     }
+@@ -115,9 +115,9 @@ mod rust {
+     }
+ }
+ 
+-#[cfg(target_arch = "aarch64")]
++#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+ mod neon {
+-    use core::arch::aarch64::{
++    use crate::__craft_rt_neon::{
+         uint8x16x4_t, vceqq_u8, vget_lane_u64, vld4q_u8, vreinterpret_u64_u8, vreinterpretq_u16_u8,
+         vrev16q_u8, vshrn_n_u16, vsriq_n_u8,
+     };
+@@ -125,7 +125,7 @@ mod neon {
+     /// # Safety
+     ///
+     /// Behavior is undefined if the `neon` target feature is not enabled
+-    #[target_feature(enable = "neon")]
++    #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+     pub unsafe fn compare256(src0: &[u8; 256], src1: &[u8; 256]) -> usize {
+         type Chunk = uint8x16x4_t;
+         let src0 = src0.chunks_exact(core::mem::size_of::<Chunk>());
+diff --git a/src/deflate/slide_hash.rs b/src/deflate/slide_hash.rs
+index 33e2b2a..7308fc7 100644
+--- a/src/deflate/slide_hash.rs
++++ b/src/deflate/slide_hash.rs
+@@ -15,7 +15,7 @@ fn slide_hash_chain(table: &mut [u16], wsize: u16) {
+         return unsafe { avx2::slide_hash_chain(table, wsize) };
+     }
+ 
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+     if crate::cpu_features::is_enabled_neon() {
+         return unsafe { neon::slide_hash_chain(table, wsize) };
+     }
+@@ -71,12 +71,12 @@ mod avx2 {
+     }
+ }
+ 
+-#[cfg(target_arch = "aarch64")]
++#[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+ mod neon {
+     /// # Safety
+     ///
+     /// Behavior is undefined if the `neon` target feature is not enabled
+-    #[target_feature(enable = "neon")]
++    #[target_feature(enable = "neon")] #[cfg_attr(target_arch = "arm", target_feature(enable = "v7"))]
+     pub unsafe fn slide_hash_chain(table: &mut [u16], wsize: u16) {
+         // 32 means that 4 128-bit values can be processed per iteration. That appear to be the
+         // optimal amount for neon.
+@@ -152,7 +152,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[cfg(target_arch = "aarch64")]
++    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+     fn test_slide_hash_neon() {
+         if crate::cpu_features::is_enabled_neon() {
+             let mut input = INPUT;
+diff --git a/src/lib.rs b/src/lib.rs
+index cbacc35..4357383 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++#![cfg_attr(target_arch = "arm", feature(stdarch_arm_neon_intrinsics, arm_target_feature))]
+ #![doc = core::include_str!("../README.md")]
+ #![cfg_attr(not(any(test, feature = "rust-allocator")), no_std)]
+ #![cfg_attr(
+@@ -5,6 +6,15 @@
+     feature(stdarch_loongarch)
+ )]
+ 
++// Craft RT: the aarch64 NEON code also builds for 32-bit Arm (Windows RT), through the neon-a32 shim.
++#[cfg(target_arch = "aarch64")]
++#[allow(unused_imports)]
++pub(crate) use core::arch::aarch64 as __craft_rt_neon;
++#[cfg(target_arch = "arm")]
++#[allow(unused_imports)]
++pub(crate) use neon_a32 as __craft_rt_neon;
++
++
+ #[cfg(any(feature = "rust-allocator", feature = "c-allocator"))]
+ extern crate alloc;
+ 

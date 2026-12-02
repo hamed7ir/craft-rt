@@ -1,0 +1,59 @@
+diff --git a/src/api/egl/display.rs b/src/api/egl/display.rs
+index f392fce..9f8f37a 100644
+--- a/src/api/egl/display.rs
++++ b/src/api/egl/display.rs
+@@ -383,6 +383,18 @@ impl Display {
+             RawDisplayHandle::Windows(..) if extensions.contains("EGL_ANGLE_platform_angle") => {
+                 // Only CreateWindowSurface appears to work with Angle.
+                 legacy = true;
++                // Craft RT: ANGLE's Direct3D renderer (EGL_PLATFORM_ANGLE_TYPE_ANGLE: 0x3207 D3D9, 0x3208
++                // D3D11). CRAFT_ANGLE=d3d9|d3d11|default by hand, else the app's choice (craft_rt_set_angle),
++                // else Direct3D 9 on 32-bit Arm: ANGLE's default there (Direct3D 11) never starts on the Tegra
++                // tablets (feature level 9_1), its Direct3D 9 renderer does. CRAFT_ANGLE=d3d11-9_3 (tests): Direct3D
++                // 11 at feature level 9_3 only (EGL_PLATFORM_ANGLE_MAX_VERSION_MAJOR/MINOR_ANGLE 9.3), an OpenGL ES
++                // 2.0 context with shader model 2 limits like the RT tablets', also where Direct3D 9 can't start.
++                match craft_rt_angle() {
++                    CRAFT_RT_ANGLE_D3D9 => attrs.extend_from_slice(&[0x3203, 0x3207]),
++                    CRAFT_RT_ANGLE_D3D11 => attrs.extend_from_slice(&[0x3203, 0x3208]),
++                    CRAFT_RT_ANGLE_D3D11_9_3 => attrs.extend_from_slice(&[0x3203, 0x3208, 0x3204, 9, 0x3205, 3]),
++                    _ => {},
++                }
+                 (egl::PLATFORM_ANGLE_ANGLE, egl::DEFAULT_DISPLAY as *mut _)
+             },
+             _ => {
+@@ -817,3 +829,35 @@ pub(crate) unsafe fn extensions_from_ptr(extensions: *const c_char) -> HashSet<&
+         HashSet::new()
+     }
+ }
++
++/// Craft RT: ANGLE's default Direct3D renderer choice.
++pub const CRAFT_RT_ANGLE_DEFAULT: u8 = 1;
++/// Craft RT: ANGLE's Direct3D 9 renderer.
++pub const CRAFT_RT_ANGLE_D3D9: u8 = 2;
++/// Craft RT: ANGLE's Direct3D 11 renderer.
++pub const CRAFT_RT_ANGLE_D3D11: u8 = 3;
++/// Craft RT: ANGLE's Direct3D 11 renderer at feature level 9_3 only (an OpenGL ES 2.0 context; for tests).
++pub const CRAFT_RT_ANGLE_D3D11_9_3: u8 = 4;
++static CRAFT_RT_ANGLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
++
++/// Craft RT: the ANGLE renderer for displays made after this call (the apps' retry when the first one
++/// draws nothing); CRAFT_ANGLE in the environment still wins.
++pub fn craft_rt_set_angle(kind: u8) {
++    CRAFT_RT_ANGLE.store(kind, std::sync::atomic::Ordering::Relaxed);
++}
++
++/// Craft RT: the ANGLE renderer the next display gets (see craft_rt_set_angle).
++pub fn craft_rt_angle() -> u8 {
++    match std::env::var("CRAFT_ANGLE").map(|v| v.to_ascii_lowercase()).as_deref() {
++        Ok("d3d9") => return CRAFT_RT_ANGLE_D3D9,
++        Ok("d3d11") => return CRAFT_RT_ANGLE_D3D11,
++        Ok("d3d11-9_3") => return CRAFT_RT_ANGLE_D3D11_9_3,
++        Ok("default") => return CRAFT_RT_ANGLE_DEFAULT,
++        _ => {},
++    }
++    match CRAFT_RT_ANGLE.load(std::sync::atomic::Ordering::Relaxed) {
++        0 if cfg!(target_arch = "arm") => CRAFT_RT_ANGLE_D3D9,
++        0 => CRAFT_RT_ANGLE_DEFAULT,
++        k => k,
++    }
++}

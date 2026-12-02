@@ -1,0 +1,10 @@
+[package]
+name = "neon-a32"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Craft RT: the aarch64 NEON intrinsics 32-bit Arm lacks (and the ARMv8/VFPv4 ones a Cortex-A9 can't run), built from ARMv7 NEON, so aarch64-only NEON code runs on Windows RT tablets"
+publish = false
+
+[lib]
+path = "src/lib.rs"

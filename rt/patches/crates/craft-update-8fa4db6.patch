@@ -1,0 +1,39 @@
+diff --git a/crates/update/src/release.rs b/crates/update/src/release.rs
+--- a/crates/update/src/release.rs
++++ b/crates/update/src/release.rs
+@@ -197,6 +197,11 @@
+ /// Also accepts a repository-qualified release tag (`artcraft-v0.42.1`). The prefix must
+ /// match this repository exactly; an unrelated app's tag is never treated as a release version.
+ fn tag_version(tag: &str, repo: &str) -> Option<version::Version> {
++    // Craft RT: one repository for every app (hamed7ir/craft-rt): only this app's own tags,
++    // `<app>-rt-<version>` (CRAFT_RT_TAG_PREFIX, set at build time), never another app's.
++    if let Some(prefix) = option_env!("CRAFT_RT_TAG_PREFIX") {
++        return tag.strip_prefix(prefix).and_then(|s| s.strip_prefix('-')).and_then(version::parse);
++    }
+     version::parse(tag).or_else(|| {
+         let name = repo.rsplit('/').next()?;
+         let suffix = tag.strip_prefix(name)?.strip_prefix('-')?;
+diff --git a/crates/update/src/lib.rs b/crates/update/src/lib.rs
+--- a/crates/update/src/lib.rs
++++ b/crates/update/src/lib.rs
+@@ -90,7 +90,7 @@
+ 
+ /// Checks for an update against GitHub releases for the given app.
+ pub fn check_for_update(app: &App, http: &Http, current_version: &str) -> Result<Option<Release>, CheckError> {
+-    check_releases_at(&format!("https://api.github.com/repos/{}/releases?per_page=30", app.repo), app, http, current_version)
++    check_releases_at(&format!("https://api.github.com/repos/{}/releases?per_page=100", app.repo), app, http, current_version)
+ }
+ 
+ /// [`check_for_update`] against the release list at `url` (a loopback server in tests).
+diff --git a/crates/update/src/source.rs b/crates/update/src/source.rs
+--- a/crates/update/src/source.rs
++++ b/crates/update/src/source.rs
+@@ -90,7 +90,7 @@
+ 
+     fn ask_api(&self, repo: &str, prereleases: bool) -> Result<Option<Answer>, String> {
+         let url = if prereleases {
+-            format!("https://api.github.com/repos/{repo}/releases?per_page=30")
++            format!("https://api.github.com/repos/{repo}/releases?per_page=100")
+         } else {
+             format!("https://api.github.com/repos/{repo}/releases/latest")
+         };

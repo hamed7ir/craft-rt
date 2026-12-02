@@ -1,0 +1,56 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index a4aa575..8b59f8e 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++#![cfg_attr(target_arch = "arm", feature(stdarch_arm_neon_intrinsics, arm_target_feature))]
+ #![no_std]
+ #![warn(missing_docs)]
+ #![allow(unused_mut)]
+@@ -92,6 +93,8 @@
+ 
+ #[cfg(all(target_arch = "aarch64", feature = "aarch64_simd"))]
+ use core::arch::aarch64;
++#[cfg(all(target_arch = "arm", feature = "aarch64_simd"))]
++use core::arch::arm;
+ #[cfg(all(target_arch = "wasm32", feature = "wasm_simd"))]
+ use core::arch::wasm32;
+ #[cfg(target_arch = "x86")]
+diff --git a/src/pod.rs b/src/pod.rs
+index 330f722..8c1b7c7 100644
+--- a/src/pod.rs
++++ b/src/pod.rs
+@@ -127,6 +127,14 @@ impl_unsafe_marker_for_simd!(
+   }
+ );
+ 
++// Craft RT: the same for 32-bit Arm NEON (core::arch::arm), under the same feature
++impl_unsafe_marker_for_simd!(
++  #[cfg(all(target_arch = "arm", feature = "aarch64_simd"))]
++  unsafe impl Pod for arm::{
++    int8x8_t, int8x8x2_t, int8x8x3_t, int8x8x4_t, int8x16_t, int8x16x2_t, int8x16x3_t, int8x16x4_t, int16x4_t, int16x4x2_t, int16x4x3_t, int16x4x4_t, int16x8_t, int16x8x2_t, int16x8x3_t, int16x8x4_t, int32x2_t, int32x2x2_t, int32x2x3_t, int32x2x4_t, int32x4_t, int32x4x2_t, int32x4x3_t, int32x4x4_t, int64x1_t, int64x1x2_t, int64x1x3_t, int64x1x4_t, int64x2_t, int64x2x2_t, int64x2x3_t, int64x2x4_t, uint8x8_t, uint8x8x2_t, uint8x8x3_t, uint8x8x4_t, uint8x16_t, uint8x16x2_t, uint8x16x3_t, uint8x16x4_t, uint16x4_t, uint16x4x2_t, uint16x4x3_t, uint16x4x4_t, uint16x8_t, uint16x8x2_t, uint16x8x3_t, uint16x8x4_t, uint32x2_t, uint32x2x2_t, uint32x2x3_t, uint32x2x4_t, uint32x4_t, uint32x4x2_t, uint32x4x3_t, uint32x4x4_t, uint64x1_t, uint64x1x2_t, uint64x1x3_t, uint64x1x4_t, uint64x2_t, uint64x2x2_t, uint64x2x3_t, uint64x2x4_t, float32x2_t, float32x2x2_t, float32x2x3_t, float32x2x4_t, float32x4_t, float32x4x2_t, float32x4x3_t, float32x4x4_t, poly8x8_t, poly8x8x2_t, poly8x8x3_t, poly8x8x4_t, poly8x16_t, poly8x16x2_t, poly8x16x3_t, poly8x16x4_t, poly16x4_t, poly16x4x2_t, poly16x4x3_t, poly16x4x4_t, poly16x8_t, poly16x8x2_t, poly16x8x3_t, poly16x8x4_t, poly64x1_t, poly64x1x2_t, poly64x1x3_t, poly64x1x4_t, poly64x2_t, poly64x2x2_t, poly64x2x3_t, poly64x2x4_t,
++  }
++);
++
+ impl_unsafe_marker_for_simd!(
+   #[cfg(target_arch = "x86")]
+   unsafe impl Pod for x86::{
+diff --git a/src/zeroable.rs b/src/zeroable.rs
+index 186c567..18ba203 100644
+--- a/src/zeroable.rs
++++ b/src/zeroable.rs
+@@ -206,6 +206,14 @@ impl_unsafe_marker_for_simd!(
+   }
+ );
+ 
++// Craft RT: the same for 32-bit Arm NEON (core::arch::arm), under the same feature
++impl_unsafe_marker_for_simd!(
++  #[cfg(all(target_arch = "arm", feature = "aarch64_simd"))]
++  unsafe impl Zeroable for arm::{
++    int8x8_t, int8x8x2_t, int8x8x3_t, int8x8x4_t, int8x16_t, int8x16x2_t, int8x16x3_t, int8x16x4_t, int16x4_t, int16x4x2_t, int16x4x3_t, int16x4x4_t, int16x8_t, int16x8x2_t, int16x8x3_t, int16x8x4_t, int32x2_t, int32x2x2_t, int32x2x3_t, int32x2x4_t, int32x4_t, int32x4x2_t, int32x4x3_t, int32x4x4_t, int64x1_t, int64x1x2_t, int64x1x3_t, int64x1x4_t, int64x2_t, int64x2x2_t, int64x2x3_t, int64x2x4_t, uint8x8_t, uint8x8x2_t, uint8x8x3_t, uint8x8x4_t, uint8x16_t, uint8x16x2_t, uint8x16x3_t, uint8x16x4_t, uint16x4_t, uint16x4x2_t, uint16x4x3_t, uint16x4x4_t, uint16x8_t, uint16x8x2_t, uint16x8x3_t, uint16x8x4_t, uint32x2_t, uint32x2x2_t, uint32x2x3_t, uint32x2x4_t, uint32x4_t, uint32x4x2_t, uint32x4x3_t, uint32x4x4_t, uint64x1_t, uint64x1x2_t, uint64x1x3_t, uint64x1x4_t, uint64x2_t, uint64x2x2_t, uint64x2x3_t, uint64x2x4_t, float32x2_t, float32x2x2_t, float32x2x3_t, float32x2x4_t, float32x4_t, float32x4x2_t, float32x4x3_t, float32x4x4_t, poly8x8_t, poly8x8x2_t, poly8x8x3_t, poly8x8x4_t, poly8x16_t, poly8x16x2_t, poly8x16x3_t, poly8x16x4_t, poly16x4_t, poly16x4x2_t, poly16x4x3_t, poly16x4x4_t, poly16x8_t, poly16x8x2_t, poly16x8x3_t, poly16x8x4_t, poly64x1_t, poly64x1x2_t, poly64x1x3_t, poly64x1x4_t, poly64x2_t, poly64x2x2_t, poly64x2x3_t, poly64x2x4_t,
++  }
++);
++
+ impl_unsafe_marker_for_simd!(
+   #[cfg(target_arch = "x86")]
+   unsafe impl Zeroable for x86::{

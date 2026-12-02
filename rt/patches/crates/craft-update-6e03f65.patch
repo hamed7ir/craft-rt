@@ -1,0 +1,61 @@
+diff --git a/crates/update/src/release.rs b/crates/update/src/release.rs
+--- a/crates/update/src/release.rs
++++ b/crates/update/src/release.rs
+@@ -8,6 +8,15 @@
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::version::{self, Version};
++
++/// Craft RT: one repository for every app (hamed7ir/craft-rt): only this app's own tags, `<app>-rt-<version>`
++/// (CRAFT_RT_TAG_PREFIX, set at build time), never another app's; a plain version tag without it, as upstream.
++fn craft_rt_tag_version(tag: &str) -> Option<Version> {
++    match option_env!("CRAFT_RT_TAG_PREFIX") {
++        Some(prefix) => tag.strip_prefix(prefix).and_then(|s| s.strip_prefix('-')).and_then(version::parse),
++        None => version::parse(tag),
++    }
++}
+ 
+ /// One downloadable file of a release.
+ #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+@@ -240,7 +249,7 @@
+         })
+         .unwrap_or_default();
+     Ok(Release {
+-        version: version::parse(&tag),
++        version: craft_rt_tag_version(&tag),
+         name: v["name"].as_str().map(|n| truncate(n, 120)).filter(|n| !n.is_empty()).unwrap_or_else(|| tag.clone()),
+         tag,
+         published_at: v["published_at"].as_str().and_then(crate::time::parse_rfc3339),
+@@ -262,7 +271,7 @@
+     let assets: Vec<Asset> = sums.iter().filter_map(|(hash, name)| asset(name, Some(hash.clone()))).chain(asset("SHA256SUMS.txt", None)).collect();
+     Release {
+         tag: tag.to_string(),
+-        version: version::parse(tag),
++        version: craft_rt_tag_version(tag),
+         name: tag.to_string(),
+         published_at: None,
+         html_url: format!("https://github.com/{repo}/releases/tag/{tag}"),
+diff --git a/crates/update/src/lib.rs b/crates/update/src/lib.rs
+--- a/crates/update/src/lib.rs
++++ b/crates/update/src/lib.rs
+@@ -55,7 +55,7 @@
+ pub fn check_for_update(app: &App, http: &Http, current_version: &str) -> Result<Option<Release>, String> {
+     let version = self_update::current_version(app, current_version).map(|v| v.to_string());
+     let current_version = version.as_deref().unwrap_or(current_version);
+-    let url = format!("https://api.github.com/repos/{}/releases?per_page=30", app.repo);
++    let url = format!("https://api.github.com/repos/{}/releases?per_page=100", app.repo);
+     match http.get_api(&url, None)? {
+         crate::http::Fetched::Body { text, .. } => offered_release(&text, app.repo, current_version),
+         crate::http::Fetched::RateLimited { .. } => Err("GitHub's request limit was reached".into()),
+diff --git a/crates/update/src/source.rs b/crates/update/src/source.rs
+--- a/crates/update/src/source.rs
++++ b/crates/update/src/source.rs
+@@ -83,7 +83,7 @@
+ 
+     fn ask_api(&self, repo: &str, prereleases: bool) -> Result<Option<Answer>, String> {
+         let url = if prereleases {
+-            format!("https://api.github.com/repos/{repo}/releases?per_page=30")
++            format!("https://api.github.com/repos/{repo}/releases?per_page=100")
+         } else {
+             format!("https://api.github.com/repos/{repo}/releases/latest")
+         };

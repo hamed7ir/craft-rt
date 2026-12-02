@@ -1,0 +1,27 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index f393251..8d004ee 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -60,7 +60,7 @@ features = [
+ 
+ [features]
+ _doc = ["rustls?/aws-lc-rs"]
+-_ring = ["rustls?/ring"]
++_ring = ["rustls?/aws_lc_rs"]
+ _rustls = []
+ _test = []
+ _tls = ["dep:rustls-pki-types"]
+diff --git a/src/tls/rustls.rs b/src/tls/rustls.rs
+index 7ac2b38..09c7362 100644
+--- a/src/tls/rustls.rs
++++ b/src/tls/rustls.rs
+@@ -147,7 +147,8 @@ fn build_config(tls_config: &TlsConfig) -> Result<CachedRustlConfig, Error> {
+ 
+     #[cfg(feature = "_ring")]
+     fn ring_if_enabled() -> Arc<CryptoProvider> {
+-        Arc::new(rustls::crypto::ring::default_provider())
++        // Craft RT: aws-lc-rs, which the apps use already; ring has no 32-bit Arm Windows build.
++        Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+     }
+ 
+     #[cfg(not(feature = "_ring"))]

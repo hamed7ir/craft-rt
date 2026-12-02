@@ -1,0 +1,44 @@
+diff --git a/src/windows/process.rs b/src/windows/process.rs
+index ad759fc..95f84b0 100644
+--- a/src/windows/process.rs
++++ b/src/windows/process.rs
+@@ -22,7 +22,9 @@ use std::sync::{Arc, OnceLock};
+ use std::time::Instant;
+ 
+ use libc::c_void;
++#[cfg(not(target_arch = "arm"))] // Craft RT: ntapi has no 32-bit Arm build
+ use ntapi::ntrtl::RTL_USER_PROCESS_PARAMETERS;
++#[cfg(not(target_arch = "arm"))] // Craft RT: ntapi has no 32-bit Arm build
+ use ntapi::ntwow64::{PEB32, RTL_USER_PROCESS_PARAMETERS32};
+ use windows::Wdk::System::SystemServices::RtlGetVersion;
+ use windows::Wdk::System::Threading::{
+@@ -804,7 +806,9 @@ macro_rules! impl_RtlUserProcessParameters {
+     };
+ }
+ 
++#[cfg(not(target_arch = "arm"))] // Craft RT: ntapi has no 32-bit Arm build
+ impl_RtlUserProcessParameters!(RTL_USER_PROCESS_PARAMETERS32);
++#[cfg(not(target_arch = "arm"))] // Craft RT: ntapi has no 32-bit Arm build
+ impl_RtlUserProcessParameters!(RTL_USER_PROCESS_PARAMETERS);
+ 
+ fn has_anything_to_update(process: &ProcessInner, refresh_kind: ProcessRefreshKind) -> bool {
+@@ -816,6 +820,7 @@ fn has_anything_to_update(process: &ProcessInner, refresh_kind: ProcessRefreshKi
+         || refresh_kind.root().needs_update(|| process.root.is_none())
+ }
+ 
++#[cfg(not(target_arch = "arm"))] // Craft RT: ntapi has no 32-bit Arm build
+ unsafe fn get_process_params(
+     process: &mut ProcessInner,
+     refresh_kind: ProcessRefreshKind,
+@@ -977,6 +982,11 @@ unsafe fn get_process_params(
+     }
+ }
+ 
++/// Craft RT: on 32-bit Arm the command line, environment, working folder, root and parent are not read (they
++/// need ntapi's PEB structs).
++#[cfg(target_arch = "arm")]
++unsafe fn get_process_params(_process: &mut ProcessInner, _refresh_kind: ProcessRefreshKind, _refresh_parent: bool) {}
++
+ fn get_cwd_and_root<T: RtlUserProcessParameters>(
+     params: &T,
+     handle: HANDLE,

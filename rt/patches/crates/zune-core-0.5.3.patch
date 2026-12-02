@@ -1,0 +1,25 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index fe476fa..58555c8 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++#![cfg_attr(target_arch = "arm", feature(stdarch_arm_neon_intrinsics, arm_target_feature))]
+ /*
+  * Copyright (c) 2023.
+  *
+diff --git a/src/options/decoder.rs b/src/options/decoder.rs
+index 2495cb2..2194c26 100644
+--- a/src/options/decoder.rs
++++ b/src/options/decoder.rs
+@@ -631,9 +631,9 @@ impl DecoderOptions {
+             return false;
+         }
+ 
+-        #[cfg(target_arch = "aarch64")]
++        #[cfg(any(target_arch = "aarch64", all(target_arch = "arm", target_feature = "neon")))]
+         {
+-            // aarch64 implies neon on a compliant cpu
++            // aarch64 implies neon (Craft RT: and so does Windows on 32-bit Arm) on a compliant cpu
+             // but for real prod should do something better here
+             return true;
+         }
